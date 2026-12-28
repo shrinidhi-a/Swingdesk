@@ -1,18 +1,51 @@
 # Swingdesk
 
-Swingdesk is a single-user dashboard for tracking NSE swing trades. It scores Nifty 500 stocks using completed daily bars and the Nifty 50 benchmark, and keeps actual and paper trades separate. You enter broker fills manually.
+Swingdesk is a single-user dashboard for researching NSE swing trades. It ranks Nifty 500 stocks using completed daily bars and the Nifty 50 benchmark. You can check company news and upcoming events, backtest a strategy and track broker fills, manual paper trades and automated simulations in separate books. Broker fills are entered manually.
+
+[Get started](#from-a-fresh-clone) · [Mobile view](#mobile-view) · [Market news and events](#market-news-and-events) · [Daily workflow](#daily-workflow) · [Server setup](docs/DEPLOYMENT.md)
 
 ## Screenshots
 
-![Market overview with a Nifty 50 chart, Nifty 500 breadth and the five highest-ranked qualifying setups](docs/screenshots/overview.png)
+Select any screenshot to enlarge it. Prices, headlines and event dates are historical examples.
 
-![Nifty 100 screener with index badges, setup scores, broad scores and volatility ranks](docs/screenshots/screener.png)
+### Desktop view
 
-Select a screenshot to enlarge it. Prices shown are historical examples.
+| Market overview | Stock screener |
+| --- | --- |
+| [![Market condition, Nifty 50 chart, breadth and five qualifying setups](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Nifty 100 stocks filtered by news, with unread counts, ex-dates and trading scores](docs/screenshots/screener.png)](docs/screenshots/screener.png) |
+| **Official announcements** | **Upcoming events** |
+| [![NSE and BSE disclosures filtered by impact, with source, time and company](docs/screenshots/news.png)](docs/screenshots/news.png) | [![Board meetings and ex-dates with events in the next seven trading sessions highlighted](docs/screenshots/calendar.png)](docs/screenshots/calendar.png) |
 
-**Hosting on a server:** see the [deployment guide](docs/DEPLOYMENT.md). The Docker deployment adds a password-protected account, HTTPS, persistent storage, automatic restarts and encrypted backups. The instructions below describe the local Mac version.
+### Mobile view
+
+On a phone, open the menu at the top left and choose **Screener**. Tap the news count below a stock symbol, then expand **News Score** to see which headlines contributed.
+
+| Overview | Screener | Company news |
+| --- | --- | --- |
+| [![Mobile market condition and three-month Nifty 50 chart](docs/screenshots/mobile-overview.png)](docs/screenshots/mobile-overview.png) | [![Mobile screener showing the news filter and unread counts under stock symbols](docs/screenshots/mobile-screener.png)](docs/screenshots/mobile-screener.png) | [![Mobile company news with BEL’s score expanded to show the source and its contribution](docs/screenshots/mobile-news-score.png)](docs/screenshots/mobile-news-score.png) |
+
+## Market news and events
+
+- **Catch up before the open.** Start with **Overview → Market briefing** or open **News** for seven days of headlines. Filter by company, sector, publisher, sentiment or impact. **Announcements** collects official notices from NSE, BSE, RBI and SEBI. Open a headline to read the source.
+- **Check the holding window.** **News → Upcoming events** shows 60 days of scheduled results discussions, board meetings and corporate action ex-dates. It highlights the next seven trading sessions. In **Shortlist**, you can optionally exclude results or all scheduled events during the planned hold. Exclusions require current calendar data.
+- **Inspect a company’s News Score.** Select the news count beside a stock in **Screener**, then expand **News Score**. The score ranges from −100 to +100 and weights headline wording, source and age. It leaves trading scores and execution rules unchanged. **Insufficient evidence** means no headline supplied a clear direction.
+
+<details>
+<summary>Example: how a contract announcement contributed +7 to BEL’s News Score</summary>
+
+The high-impact order started at 40 points. The aggregated source carried half weight, and the story was more than three days old: **40 × 0.5 × 0.35 = 7**. Only the strongest positive order story counted.
+
+[![Expanded BEL News Score showing the contributing order, source, timestamp and recent headlines](docs/screenshots/news-score.png)](docs/screenshots/news-score.png)
+
+</details>
+
+**Review what was known at the time.** In **Trade journal**, select **Pre-open news** to see stories published and first observed before 09:15 IST on the trade date. Saved plans use their save time. **Backtest → Run comparison → Held-out news filter** compares each strategy with and without a rule that skips scores of −20 or lower. Missing scores stay eligible. Historical coverage begins when Swingdesk starts collecting news.
+
+[News sources, refresh settings and scoring rules](docs/NEWS.md)
 
 ## From a fresh clone
+
+For phone access, use the [server deployment](docs/DEPLOYMENT.md). It includes password protection, HTTPS, persistent storage, automatic restarts and encrypted backups. The local Mac version below is accessible only on that Mac.
 
 Install Python 3.11+ with time zone data, Node.js 22.12+ and npm. In the repository root:
 
@@ -41,7 +74,7 @@ Double-click **Swingdesk.command** in this folder, then open [Swingdesk](http://
 5. **Alerts**: review the latest completed session’s high and low against open lots. The entry session is excluded. The list is replaced on the next session. These are in-app alerts only. Handle live stops and other order protection with your broker. Gaps and transaction costs can exceed model risk.
 6. **Auto paper**: choose a strategy, universe and virtual cash limits, then select **Start simulation**. Each portfolio has its own plans, lots and ledger. Automation is off by default. Compare daily and monthly results, pause or resume, stop and retain results, export the ledger or delete a simulation. [Execution rules and examples](docs/AUTOMATED.md).
 7. **Shortlist**: review up to five ranked candidates for the next session, adjust strategy and exposure limits, and bookmark stocks. Check **Plan & evidence** for entry limits, downside and comparable trades. Reopen a dated list to see later closing data and matching paper activity. [Selection and sizing rules](docs/SHORTLIST.md).
-8. **News**: filter headlines, review disclosures and upcoming dates, or adjust sources and timing. Select a company’s news count for evidence and an independent News Score. Review pre-open news in Trade journal and compare the experimental filter on held-out dates in Backtest. [Sources, scoring and historical coverage](docs/NEWS.md).
+8. **[News](#market-news-and-events)**: check **Source status** for stale or unavailable feeds. Under **News sources & schedule**, choose individual feeds and switch between all seven checks, morning and evening, or manual updates.
 
 ## Data, automation and limits
 
@@ -70,7 +103,7 @@ Double-click **Swingdesk.command** in this folder, then open [Swingdesk](http://
 | `tests/` | Application and deployment tests |
 | `scripts/` | Deployment and release packaging |
 | `deployment/` | Caddy reverse proxy configuration |
-| `docs/` | Server setup and recovery instructions |
+| `docs/` | Feature guides, screenshots, server setup and recovery instructions |
 
 From the repository root, rebuild the frontend with `npm --prefix frontend run build` and start the local server with `python3 -m backend.server`. Restart the server after Python changes. For hosted authentication and backup tests, follow the [development checks](docs/DEPLOYMENT.md#maintenance). Run `python3 scripts/package_release.py` to create the deployment archive and checksum under `release/`.
 
