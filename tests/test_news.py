@@ -34,7 +34,7 @@ class NewsTests(unittest.TestCase):
             self.feed.return_value = raw
             news.refresh(["INFY"], single=True)
             self.assertEqual(news.read()["health"]["Stock:INFY"]["status"], status)
-            self.assertEqual(server.read_api("/api/news", "INFY")["items"], [row])
+            self.assertEqual(server.read_api("/api/news", "INFY")["items"][0]["id"], row["id"])
         self.now.return_value += dt.timedelta(days=8)
         self.assertEqual(news.recent(), [])
 
@@ -97,3 +97,25 @@ class NewsTests(unittest.TestCase):
     def test_event_horizon_counts_sessions(self):
         with patch.object(m, "trading_day", side_effect=lambda d:d.weekday()<5 and d.day!=1):
             self.assertEqual(news.horizon("2026-12-28", 5), "2027-01-04")
+
+    def test_independent_labels_and_score(self):
+        def story(title, feed="NSE", days=0, symbols=("INFY",)):
+            return news.assess(dict(id=title, title=title, symbols=symbols, feed=feed,
+                                    published=(self.clock-dt.timedelta(days=days)).isoformat()), self.clock)
+        gain = story("Infosys wins contract")
+        self.assertEqual(gain["points"], 40)
+        self.assertEqual(story("Infosys wins contract", "Companies")["points"], 20)
+        self.assertEqual(story("Infosys wins contract", days=4)["points"], 14)
+        for text in ("Infosys denies fraud", "Profit may rise", "No penalty imposed", "Loss of share certificate",
+                     "Profit rises but revenue falls", "Trading window closure under insider trading regulations"):
+            self.assertIsNone(news.score([story(text)])["value"])
+        self.assertEqual(story("Infosys profit rises", symbols=("INFY", "TCS"))["points"], 0)
+        loss = story("Auditor resigns")
+        self.assertEqual(loss["category"], "Audit")
+        result = news.score([gain, story("Infosys secures contract", "Business Standard"), loss])
+        self.assertEqual(story("Vendor wins contract from Infosys", "Companies")["points"], 0)
+        self.assertTrue(result["conflict"])
+        self.assertEqual(result["value"], 0)
+        self.assertEqual(len(result["evidence"]), 2)
+        self.assertEqual(news.score([loss, story("Credit rating downgraded"), story("Profit falls")])["value"], -100)
+        self.assertEqual(news.score([gain, story("Profit rises"), story("Reduces debt")])["value"], 100)

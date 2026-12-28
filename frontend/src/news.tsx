@@ -1,17 +1,19 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {ArrowUpRight,Check,Newspaper,RefreshCw,Search,X} from 'lucide-react'
-import {api,date,type Data} from './lib'
+import {api,date,tone,type Data} from './lib'
 import type {Props} from './research'
 
 type Story={id:string;title:string;url:string;source:string;feed:string;symbols:string[];
-  published:string;seen:string;dateOnly:boolean}
+  published:string;seen:string;dateOnly:boolean;category:string;sentiment:string;impact:string;reliability:string;points:number;reason:string}
+type Score={value:number|null;conflict:boolean;evidence:string[]}
+const points=(n:number)=>n>0?`+${n}`:String(n)
 type Health={status:string;count:number;at:string;success:string|null}
 type EventItem={symbol:string;day:string;kind:string;title:string;url:string}
 type Calendar={events:EventItem[];start:string;end:string;problems:string[]}
 type Report={items:Story[];health:Record<string,Health>;shortlist:string[];updated:string|null;
-  now:string;read:string[];sources:string[];disabled:string[];cadence:string;calendar:Calendar}
+  now:string;read:string[];sources:string[];disabled:string[];cadence:string;calendar:Calendar;scores:Record<string,Score>}
 const empty:Report={items:[],health:{},shortlist:[],updated:null,now:'',read:[],sources:[],disabled:[],cadence:'',
-  calendar:{events:[],start:'',end:'',problems:['Calendar']}}
+  calendar:{events:[],start:'',end:'',problems:['Calendar']},scores:{}}
 const News=createContext({report:empty,read:new Set<string>(),bySymbol:new Map<string,Story[]>(),error:'',
   mark:(_ids:string[])=>{},reload:()=>{},inspect:(_symbol:string)=>{}})
 export const useNews=()=>useContext(News)
@@ -65,11 +67,26 @@ export function NewsBadge({symbol}:{symbol:string}){
   const {report,bySymbol,read,inspect}=useNews()
   const items=bySymbol.get(symbol)||[],unread=items.filter(x=>!read.has(x.id)).length
   const risk=risks(report.calendar,symbol)[0]
+  const value=report.scores?.[symbol]?.value
   if(!risk&&!items.length)return null
   return <button className={'story-badge '+(risk?'amber':unread?'purple':'muted')}
     title={`${items.length} headlines · ${unread} unread${risk?' · '+risk.kind+' '+risk.day:''}`}
     aria-label={`News for ${symbol}`} onClick={e=>{e.stopPropagation();inspect(symbol)}}>
-    <Newspaper size={12}/> {unread?`${unread} new`:items.length}{risk&&` · ${risk.kind} ${date(risk.day)}`}</button>
+    <Newspaper size={12}/> {unread?`${unread} new`:items.length}{value!=null&&<span className={tone(value)}> · {points(value)}</span>}{risk&&` · ${risk.kind} ${date(risk.day)}`}</button>
+}
+
+function Evidence({score,items}:{score?:Score;items:Story[]}){
+  const value=score?.value
+  return <details className="news-options">
+    <summary>News Score · <b className={tone(value??0)}>{value==null?'Insufficient evidence':points(value)}</b>
+      {score?.conflict&&' · Conflicting signals'}</summary>
+    <p>−100 to +100 · Rule-based research only. The strongest item per category and direction counts.
+      High / medium / low impact starts at 40 / 20 / 5 points. Official sources get full weight,
+      direct publishers 75% and aggregated reports 50%. After 24 hours weight drops to 65%, after three days to 35%.
+      Neutral, mixed and uncertain items add no points. Trading scores and orders are independent.</p>
+    {items.filter(x=>score?.evidence.includes(x.id)).map(x=><p key={x.id}>
+      <b className={tone(x.points)}>{points(x.points)}</b> · {x.category} · <a className="link" href={x.url} target="_blank" rel="noreferrer">{x.source} · {time(x.published,x.dateOnly)}</a> · {x.reason}</p>)}
+  </details>
 }
 
 export function CompanyNews({symbol,compact=false}:{symbol:string;compact?:boolean}){
@@ -79,6 +96,7 @@ export function CompanyNews({symbol,compact=false}:{symbol:string;compact?:boole
   return <div className="company-news">
     <div className="flex spread"><b>Company news · 7 days</b>
       {compact&&<button className="link" onClick={()=>inspect(symbol)}>View all ({items.length})</button>}</div>
+    <Evidence score={report.scores?.[symbol]} items={items}/>
     {(error||!!c.problems.length)&&<small className="amber">{error||'Calendar incomplete or stale. Verify event dates.'}</small>}
     {events.map(x=><a className="event-line" key={x.day+x.title} href={x.url} rel="noreferrer" target="_blank">
       {x.kind} · {date(x.day,true)}{x.day>=c.start&&x.day<=c.end?' · Next 7 sessions':''} <ArrowUpRight size={13}/></a>)}
@@ -101,7 +119,7 @@ export function NewsAlerts({data}:Pick<Props,'data'>){
   </section>
 }
 
-export const newsFilters=['Any news','Unread news','Official only','Last 24 hours','Last 3 days','Upcoming results','Exclude results','Exclude events']
+export const newsFilters=['Any news','Unread news','Official only','High impact','Positive','Negative','Last 24 hours','Last 3 days','Upcoming results','Exclude results','Exclude events']
 export function useNewsFilter(value:string){
   const {report,read,bySymbol}=useNews()
   return (s:string)=>{
@@ -111,6 +129,8 @@ export function useNewsFilter(value:string){
       case 'Any news':return !!rows.length
       case 'Unread news':return rows.some(x=>!read.has(x.id))
       case 'Official only':return rows.some(official)
+      case 'High impact':return rows.some(x=>x.impact==='High')
+      case 'Positive':case 'Negative':return rows.some(x=>x.sentiment===value)
       case 'Last 24 hours':case 'Last 3 days':return rows.some(x=>Date.parse(report.now)-Date.parse(x.published)<=(value==='Last 24 hours'?1:3)*86400000)
       case 'Upcoming results':return results
       case 'Exclude results':return !!report.now&&!c.problems.includes('NSE meetings')&&!results
@@ -127,6 +147,8 @@ function Stories({items}:{items:Story[]}){
     <span><small><b className={official(x)?'purple':''}>{x.source}</b> · {time(x.published,x.dateOnly)}
       {!x.dateOnly&&x.published.slice(11,16)>='15:30'?' · After close':''}</small>
       {x.title}
+      <small><b className={tone(x.points)}>{x.sentiment}</b> · {x.impact} impact · {x.category} · {x.reliability}
+        {x.sentiment!=='Neutral'&&` · ${x.reason}`}</small>
       {x.symbols.length>0&&<small>{x.symbols.join(' · ')}</small>}</span>
     <ArrowUpRight size={16}/>
   </a>)}</div>
@@ -178,6 +200,7 @@ export function NewsPage({data}:Props){
   const [source,filter]=useState(''),[age,limit]=useState(7),[unread,toggle]=useState(false)
   const [count,more]=useState(30),[message,say]=useState('')
   const [eventKind,kind]=useState('')
+  const [sentiment,setSentiment]=useState(''),[impact,setImpact]=useState('')
   const holdings=new Set(data.real.map(l=>l.symbol))
   const tabs:Record<string,(x:Story)=>boolean>={
     'Top stories':top,'All news':()=>true,'My holdings':x=>x.symbols.some(s=>holdings.has(s)),
@@ -186,6 +209,7 @@ export function NewsPage({data}:Props){
   }
   const q=query.toLowerCase().trim()
   const items=r.items.filter(x=>tabs[tab](x)&&(!unread||!read.has(x.id))&&
+    (!sentiment||x.sentiment===sentiment)&&(!impact||x.impact===impact)&&
     (!source||x.source===source)&&(!sector||x.symbols.some(s=>data.companies[s]?.sector===sector))&&
     Date.parse(r.now)-Date.parse(x.published)<=age*86400000&&(!q||[x.title,...x.symbols,...x.symbols.map(s=>data.companies[s]?.name)].join(' ').toLowerCase().includes(q)))
   const busy=data.status.researching
@@ -214,6 +238,10 @@ export function NewsPage({data}:Props){
       <select aria-label="Publisher" value={source} onChange={e=>filter(e.target.value)}><option value="">All publishers</option>
         {[...new Set(r.items.map(x=>x.source))].sort().map(k=><option key={k}>{k}</option>)}</select>
       <select aria-label="News period" value={age} onChange={e=>limit(+e.target.value)}>{[1,3,7].map(k=><option key={k} value={k}>{k===1?'24 hours':k+' days'}</option>)}</select>
+      <select aria-label="Sentiment" value={sentiment} onChange={e=>setSentiment(e.target.value)}><option value="">All sentiments</option>
+        {['Positive','Negative','Mixed','Neutral','Uncertain'].map(k=><option key={k}>{k}</option>)}</select>
+      <select aria-label="Impact" value={impact} onChange={e=>setImpact(e.target.value)}><option value="">All impacts</option>
+        {['High','Medium','Low'].map(k=><option key={k}>{k}</option>)}</select>
       <label className="toggle"><input type="checkbox" checked={unread} onChange={e=>toggle(e.target.checked)}/>Unread</label></>}
     </div>
     {upcoming?<>

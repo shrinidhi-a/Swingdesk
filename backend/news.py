@@ -341,3 +341,81 @@ def recent(symbol=""):
     cutoff = (clock-dt.timedelta(days=7)).isoformat()
     return list(unique(r for r in read()["items"] if r["published"] >= cutoff and
                        r["seen"] <= clock.isoformat() and (not symbol or symbol in r["symbols"])))
+
+
+VERSION = "news-1.0"
+# Category, potential impact, trigger. Direction is evaluated separately.
+RULES = [
+    ("Audit", "High", r"qualified opinion|auditor.{0,24}(resign|concern)|audit qualification|fraud|misstatement"),
+    ("Regulatory", "High", r"penalt|fines?\b|sanction|show.cause|investigation|regulatory (action|approval)|sebi order|ban\b|warning letter"),
+    ("Credit rating", "High", r"(?:credit|debt) rating|downgrad|upgrad"),
+    ("Debt", "High", r"default\b|insolvency|bankruptcy|debt|deleverag|borrowing"),
+    ("Earnings", "High", r"profits?\b|loss(?:es)?\b|earnings|revenue|quarterly results|financial results|ebitda"),
+    ("Orders", "High", r"contracts?\b|order (?:win|inflow|book|worth)|receipt of order|(?:bags?|wins?|secures?|receives?|loses?|awarded).{0,40}orders?\b"),
+    ("Capital raising", "High", r"dilution|rights issue|preferential allotment|qip\b|fund rais|equity issuance"),
+    ("Merger or acquisition", "High", r"merger|amalgamation|acquisition|takeover|demerger"),
+    ("Promoters", "Medium", r"promoters?|pledge|insider (?:buy|sale|sell)"),
+    ("Expansion", "Medium", r"expansion|capacity|commissioning|new plant|capex"),
+    ("Shareholder action", "Medium", r"dividend|split\b|bonus|buy.back|buyback"),
+    ("Policy", "Medium", r"interest rates?|repo rate|monetary policy|tariffs?|inflation"),
+]
+GAIN = (r"(?:(?:wins?|bags?|secures?|awarded|receives?).{0,35}(?:contract|purchase order|work order|new order|order worth)"
+        r"|order win|(?:profit|revenue|earnings|ebitda)s? (?:rise|grow|jump|surge|up\b|increase|soar|climb|double)"
+        r"|(?:upgrade[sd]?|raises?) (?:the )?(?:credit )?rating|rating upgraded|(?:reduces?|cuts?|repays?) debt"
+        r"|debt.free|turns profitable|loss(?:es)? narrow|receives regulatory approval|commissioned new plant"
+        r"|(?:receipt|award) of (?:a |new )?(?:purchase order|work order|contract)|commencement of commercial production)")
+LOSS = (r"(?:fraud|insolvency|bankruptcy|defaults? on|qualified opinion|auditor.{0,20}resign"
+        r"|downgrad|(?:profit|revenue|earnings|ebitda)s? (?:decline|drop|fall|down\b|decrease|slump|plunge|dip|slide)"
+        r"|(?:reports?|posts?) (?:a )?(?:net )?loss|loss(?:es)? widen|loses?.{0,24}contract"
+        r"|penalty imposed|imposes? (?:a )?penalty|fined\b|warning letter|promoters? (?:sell|pledge)|dilution)")
+UNCERTAIN = r"\b(?:might|may|could|rumou?rs?|denies|denied|no|not|never|unlikely|expects?|forecast|preview|alleged|clarification|withdrawn|reversed|cancell?ed|cancellation|refutes?|false|quashed)\b|\?"
+
+
+@lru_cache(maxsize=12000)
+def classify(title, feed, multiple):
+    text = title.lower()
+    routine = re.search(r"trading window|loss of share certificate|newspaper (?:publication|advertisement)", text)
+    category, impact = ("Routine", "Low") if routine else next(
+        ((k, v) for k, v, pattern in RULES if re.search(r"\b(?:"+pattern+")", text)), ("Other", "Low"))
+    up = re.search(r"\b"+GAIN, text)
+    down = re.search(r"\b"+LOSS, text)
+    uncertain = multiple or bool(re.search(UNCERTAIN, text))
+    if routine or not (up or down):
+        sentiment, reason = "Neutral", "No directional evidence"
+    elif uncertain:
+        sentiment, reason = "Uncertain", "Multiple companies" if multiple else "Unconfirmed or qualified wording"
+    elif up and down:
+        sentiment, reason = "Mixed", "Opposing cues"
+    else:
+        sentiment, reason = ("Positive" if up else "Negative"), (up or down).group()[:75]
+    reliability = "Official" if feed in OFFICIAL else "Publisher" if feed in FEEDS else "Aggregated"
+    return dict(category=category, impact=impact, sentiment=sentiment, reliability=reliability, reason=reason)
+
+
+def assess(row, clock):
+    label = classify(row["title"], row["feed"], len(row["symbols"]) > 1)
+    if row["symbols"] and row["feed"] not in EXCHANGE and label["sentiment"] in ("Positive", "Negative"):
+        # The buyer mentioned after "wins a contract from …" is not the winner.
+        subject = row["title"].lower().split(label["reason"], 1)[0]
+        if not any(ALIASES[name.lower()] in row["symbols"] for name in MATCH.findall(subject)):
+            label = dict(label, sentiment="Uncertain", reason="Company role unclear")
+    age = (clock-dt.datetime.fromisoformat(row["published"])).total_seconds()/86400
+    weight = {"High": 40, "Medium": 20, "Low": 5}[label["impact"]]
+    trust = {"Official": 1, "Publisher": .75, "Aggregated": .5}[label["reliability"]]
+    freshness = 1 if age <= 1 else .65 if age <= 3 else .35
+    direction = {"Positive": 1, "Negative": -1}.get(label["sentiment"], 0)
+    return dict(row, **label, points=round(direction * weight * trust * freshness))
+
+
+def score(items):
+    """One strongest item per category and direction, including across feeds."""
+    evidence = {}
+    for row in items:
+        key = row["category"], row["sentiment"]
+        if abs(row["points"]) > abs(evidence.get(key, {}).get("points", 0)):
+            evidence[key] = row
+    points = [x["points"] for x in evidence.values()]
+    return dict(value=max(-100, min(100, sum(points))) if points else None,
+                conflict=(any(x > 0 for x in points) and any(x < 0 for x in points))
+                or any(x["sentiment"] == "Mixed" for x in items),
+                evidence=[x["id"] for x in evidence.values()])

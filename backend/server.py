@@ -365,7 +365,13 @@ def read_api(path, symbol=""):
         start = clock.date().isoformat()
         if (clock.hour, clock.minute) >= (9, 15):
             start = forward.next_day(start)
-        return dict(items=news.recent(symbol), health=archive["health"], updated=archive.get("updated"),
+        items = [news.assess(row, clock) for row in news.recent(symbol)]
+        grouped = {}
+        for row in items:
+            for ticker in row["symbols"]:
+                grouped.setdefault(ticker, []).append(row)
+        return dict(items=items, scores={s: news.score(group) for s, group in grouped.items()},
+                    health=archive["health"], updated=archive.get("updated"),
                     shortlist=latest_symbols(), now=clock.isoformat(), sources=news.SOURCES,
                     calendar=news.upcoming(clock, start),
                     read=archive.get("read", []), disabled=archive.get("disabled", []),
