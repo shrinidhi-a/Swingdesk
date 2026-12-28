@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "release" / "swingdesk-deploy.tar.gz"
 SOURCES = [
     ".dockerignore", ".env.example", ".gitignore", "compose.yaml", "Dockerfile", "README.md",
-    "deployment/Caddyfile", "docs/DEPLOYMENT.md", "scripts/deploy.sh", "data/nifty50.csv",
+    "deployment/Caddyfile", "docs/DEPLOYMENT.md", "scripts/deploy.sh", "data/nifty500.csv",
+    "docs/screenshots/overview.png", "docs/screenshots/screener.png", "docs/screenshots/intraday.png",
     "backend/__init__.py", "backend/requirements.in", "backend/requirements.txt",
     "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py",
     "tests/test_swingdesk.py", "tests/test_deployment.py",

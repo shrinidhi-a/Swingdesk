@@ -1,4 +1,4 @@
-"""Single-user loopback server, journal and weekday scheduler."""
+"""Single-user loopback server, journal and NSE scan scheduler."""
 import datetime as dt
 import json
 import math
@@ -17,7 +17,7 @@ PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
 JOURNAL = m.DATA / "desk.json"
 lock = threading.RLock()
-status = {"running": False, "error": "", "rev": 0}
+status = {"running": False, "error": "", "intradayError": "", "job": "", "rev": 0}
 
 
 def default_state():
@@ -117,47 +117,95 @@ def save(action, payload):
         status["rev"] += 1
 
 
-def perform_scan():
+def focus_symbols(desk):
+    symbols = set(desk["watch"])
+    for paper in (False, True):
+        lots, _ = ledger(desk["fills"], paper)
+        symbols.update(lot["symbol"] for lot in lots)
+    return symbols
+
+
+def perform_scan(job, clock, focus):
+    error = ""
     try:
-        m.scan()
+        if job == "close":
+            m.scan()
+        else:
+            m.scan_intraday(clock, focus, job == "full")
     except Exception as exc:
-        status["error"] = str(exc)
+        error = str(exc)
     finally:
         with lock:
-            status.update(running=False, rev=status["rev"]+1)
+            status["error" if job == "close" else "intradayError"] = error
+            status.update(running=False, job="", rev=status["rev"]+1)
 
 
-def start_scan():
+def start_scan(job="close"):
     with lock:
-        if not status["running"]:
-            status.update(running=True, error="")
-            threading.Thread(target=perform_scan, daemon=True).start()
+        if status["running"]:
+            return False
+        clock = m.now()
+        focus = set()
+        if job != "close":
+            check(m.market_open(clock), "Intraday scans run from 09:15 to 15:30 IST on NSE trading days.")
+            focus = focus_symbols(state())
+            if job == "focus" and not focus:
+                return False
+        status.update(running=True, job=job)
+        threading.Thread(target=perform_scan, args=(job, clock, focus), daemon=True).start()
+        return True
 
 
 def scan_due(info, clock):
-    if not info:
+    if not info or info.get("universe", len(m.UNIVERSE)) != len(m.UNIVERSE) or (
+            "quotes" in info and not m.UNIVERSE.keys() <= info["quotes"].keys()):
         return True
-    cutoff = m.session_limit(clock)
+    cutoff = m.expected_close(clock)
     # The date printed on a candle may be older than the last successful
     # scan on holidays. Compare scan time to the scheduled session instead.
     if info["scanned"] < cutoff + "T17:00":
         return True
-    return bool((info["date"] < m.expected_close(clock) or info["failed"])
-                and clock.hour in (18, 19) and clock.weekday() < 5)
+    return bool((info["date"] < cutoff or info["failed"])
+                and clock.hour in (18, 19) and m.trading_day(clock.date()))
+
+
+def intraday_due(data, clock, focus):
+    """Catch up once per slot, including after sleep or restart. A full pass covers focus too."""
+    if not m.market_open(clock):
+        return None
+    quarter = clock.replace(minute=clock.minute // 15 * 15, second=0, microsecond=0)
+    hourly = quarter.replace(minute=15)
+    if hourly > quarter:
+        hourly -= dt.timedelta(hours=1)
+    if data["full"] < hourly.isoformat(timespec="seconds"):
+        return "full"
+    if focus and data["focus"] < quarter.isoformat(timespec="seconds"):
+        return "focus"
+    return None
 
 
 def scheduler():
-    last_attempt = None
+    last_close = last_intraday = calendar_hour = None
     while True:
         try:
             clock = m.now()
             hour = clock.strftime("%Y%m%d%H")
-            if state()["auto"] and hour != last_attempt and scan_due(m.snapshot(), clock):
-                last_attempt = hour
-                start_scan()
+            slot = (hour, clock.minute // 15)
+            desk = state()
+            if desk["auto"] and not status["running"]:
+                if calendar_hour != hour:
+                    calendar_hour = hour
+                    m.refresh_calendar()
+                if last_close != hour and scan_due(m.snapshot(), clock):
+                    if start_scan():
+                        last_close = hour
+                elif last_intraday != slot and m.market_open(clock):
+                    job = intraday_due(m.intraday(clock), clock, focus_symbols(desk))
+                    if job and start_scan(job):
+                        last_intraday = slot
         except Exception as exc:
             status["error"] = str(exc)
-        time.sleep(45)
+        time.sleep(20)
 
 
 def dashboard():
@@ -166,17 +214,24 @@ def dashboard():
         info = m.snapshot()
         real, recorded = ledger(desk["fills"])
         paper, simulated = ledger(desk["fills"], True)
+        clock = m.now()
         return dict(desk=desk, real=real, recorded=recorded, paper=paper, simulated=simulated,
                     market=m.overview(info) if info else None, status=status.copy(),
-                    symbols=sorted(m.UNIVERSE), today=m.now().date().isoformat(),
-                    expected=m.expected_close(m.now()))
+                    symbols=sorted(m.UNIVERSE), today=clock.date().isoformat(),
+                    intraday=m.intraday(clock), expected=m.expected_close(clock),
+                    companies={s: dict(symbol=s, name=name, sector=sector, size=m.SIZES[s])
+                               for s, (name, sector) in m.UNIVERSE.items()})
 
 
 def read_api(path, symbol=""):
     if path == "/api/desk":
         return dashboard()
     if path == "/api/status":
-        return dict(status, today=m.now().date().isoformat())
+        clock = m.now()
+        return dict(status, today=clock.date().isoformat(), marketOpen=m.market_open(clock))
+    if path == "/api/history":
+        check(symbol in m.UNIVERSE)
+        return m.snapshot().get("quotes", {}).get(symbol, [])[-253:]
     if path == "/api/research":
         check(not symbol or symbol in m.UNIVERSE)
         return dict(items=m.fundamentals(symbol, m.now().date()) if symbol else {},
@@ -187,10 +242,12 @@ def read_api(path, symbol=""):
 def write_api(path, p):
     check(isinstance(p, dict))
     if path == "/api/scan":
-        start_scan()
+        job = p.get("job", "close")
+        check(job in ("close", "full"))
+        start_scan(job)
         return status.copy()
     if path == "/api/backtest":
-        check(p["symbol"] in m.UNIVERSE or p["symbol"] == "All")
+        check(p["symbol"] in m.UNIVERSE or p["symbol"] in m.GROUPS or p["symbol"] == "All")
         check(type(p["days"]) is int and 1 <= p["days"] <= 30)
         return m.backtest(m.snapshot(), p["symbol"], number(p["threshold"], 65, 100),
                           p["days"], number(p["cost"], 0, 10))

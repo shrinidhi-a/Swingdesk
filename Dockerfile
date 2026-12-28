@@ -17,7 +17,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r
     && useradd -r --no-create-home --uid 10001 --gid 10001 swingdesk \
     && install -d -m 0700 -o swingdesk -g swingdesk /data /backups
 COPY backend/*.py ./backend/
-COPY data/nifty50.csv ./data/
+COPY data/nifty500.csv ./data/
 COPY --from=frontend /source/dist ./frontend/dist
 USER 10001:10001
 CMD ["python", "-m", "backend.production"]

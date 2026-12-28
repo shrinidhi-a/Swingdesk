@@ -1,6 +1,6 @@
 import {useState,type FormEvent} from 'react'
 import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} from 'lucide-react'
-import {api,cash,date,num,signed,sum,tone,type Data,type Fill,type Modal} from './lib'
+import {api,cash,date,num,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
 
 export function Mode({paper,setPaper}:{paper:boolean;setPaper:(value:boolean)=>void}){
@@ -61,9 +61,9 @@ export function Settings({data,save}:Props){
     <div className="pair"><NumberBox name="risk" label="Risk per trade (%)" value={d.risk} min={.01} max={100}/>
       <NumberBox name="allocation" label="Max per trade (%)" min={1} max={100} value={d.allocation}/></div>
     <p>Position size uses the lowest limit from available cash, allocation and planned stop risk. These are planning limits only. Gaps and costs can increase losses.</p>
-    <label className="toggle"><input type="checkbox" name="auto" defaultChecked={d.auto}/>Automatic end-of-day scan</label>
-    <p>Weekdays at 5:00 PM IST while the server runs. Missed scans run on restart or wake. In-app alerts are for review after the close, never live stop orders.</p>
-    <div className="sources"><b>Data sources</b><p>Nifty 50 list saved 28 Dec 2026 · Yahoo Finance daily prices · Screener.in ratios · Google News. Prices may be delayed or revised. Review corporate actions manually.</p>
+    <label className="toggle"><input type="checkbox" name="auto" defaultChecked={d.auto}/>Automatic scans</label>
+    <p>Regular NSE days, 09:15–15:30 IST: Nifty 500 hourly, watchlist and open positions every 15 minutes. Closing scan at 5 PM IST with catch-up after restart. Setups and alerts use completed sessions only. No live stop orders.</p>
+    <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · Yahoo Finance daily and intraday prices · NSE daily reports for missing REIT history · Screener.in ratios · Google News. Prices may be delayed or revised. Review corporate actions manually.</p>
     <p>Trade records are saved on the computer running Swingdesk. Opening a stock requests public company data. No broker access.</p></div>
     <button className="btn primary">Save settings</button>
   </form>
@@ -142,7 +142,7 @@ export function Backtest({data}:{data:Data}){
     }}>
       <div className="flex"><FlaskConical size={19} className="purple"/><h2>Test the setup rules</h2></div>
       <fieldset disabled={busy}>
-        <label>Universe<select name="symbol"><option value="All">Nifty 50</option>{data.symbols.map(s=><option key={s}>{s}</option>)}</select></label>
+        <label>Universe<select name="symbol" defaultValue="Nifty 50">{universes.map(n=><option key={n}>Nifty {n}</option>)}{data.symbols.map(s=><option key={s}>{s}</option>)}</select></label>
         <NumberBox name="threshold" value={65} min={65} max={100} step={5} label="Minimum score"/>
         <NumberBox name="days" value={7} min={1} max={30} step={1} label="Max sessions"/>
         <NumberBox name="cost" value={.3} max={10} label="Round-trip cost (%)"/>

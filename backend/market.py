@@ -1,15 +1,21 @@
-"""End-of-day data and deterministic long-only research rules."""
+"""Completed daily bars, separate intraday quotes and long-only research rules."""
 import csv
 import datetime as dt
 import html
+import http.client
 import json
 import math
 import os
 import re
+import socket
 import statistics
+import threading
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -20,8 +26,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "frontend" / "dist"
 DATA = Path(os.environ.get("SWING_DATA_DIR", ROOT / ".data")).resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-with (ROOT / "data" / "nifty50.csv").open() as file:
-    UNIVERSE = {r["Symbol"]: (r["Company Name"], r["Industry"]) for r in csv.DictReader(file)}
+with (ROOT / "data" / "nifty500.csv").open(encoding="utf-8") as file:
+    MEMBERS = {r["Symbol"]: r for r in csv.DictReader(file)}
+UNIVERSE = {s: (r["Company Name"], r["Industry"]) for s, r in MEMBERS.items()}
+SIZES = {s: int(r["IndexSize"]) for s, r in MEMBERS.items()}
+GROUPS = {f"Nifty {n}": [s for s in UNIVERSE if SIZES[s] <= n] for n in (50, 100, 200, 500)}
 INDICES = {"NIFTY 50": "^NSEI", "NIFTY BANK": "^NSEBANK", "NIFTY IT": "^CNXIT", "INDIA VIX": "^INDIAVIX"}
 SNAPSHOT = DATA / "market.json"
 CALENDAR = DATA / "holidays.json"
@@ -54,26 +63,64 @@ def refresh_calendar():
         print("Calendar unavailable:", exc, flush=True)
 
 
+def trading_day(day):
+    return day.weekday() < 5 and (not CALENDAR.exists() or day.isoformat() not in json.loads(CALENDAR.read_text()))
+
+
+def market_open(clock):
+    return 555 <= clock.hour * 60 + clock.minute < 930 and trading_day(clock.date())
+
+
 def expected_close(clock):
     day = dt.date.fromisoformat(session_limit(clock))
-    holidays = set(json.loads(CALENDAR.read_text())) if CALENDAR.exists() else set()
-    while day.weekday() > 4 or day.isoformat() in holidays:
+    while not trading_day(day):
         day -= dt.timedelta(days=1)
     return day.isoformat()
 
 
+class MarketHTTPS(urllib.request.HTTPSHandler):
+    """Prefer IPv4 for bulk downloads on networks with unreachable IPv6 routes."""
+    @staticmethod
+    def connect(address, timeout, source_address):
+        host, port = address
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        last_error = OSError("No address for market feed")
+        for family, _, _, _, addr in sorted(addresses, key=lambda a: a[0] != socket.AF_INET):
+            try:
+                return socket.create_connection((addr[0], port), timeout, source_address)
+            except OSError as exc:
+                last_error = exc
+        raise last_error
+
+    def https_open(self, req):
+        def connection(*args, **kwargs):
+            conn = http.client.HTTPSConnection(*args, **kwargs)
+            # Only change TCP address selection. Keep SNI and certificate checks on the original host.
+            conn._create_connection = self.connect
+            return conn
+        return self.do_open(connection, req)
+
+
+FEED = urllib.request.build_opener(MarketHTTPS())
+
+
 def fetch(url):
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Safari/537.36"})
-    with urllib.request.urlopen(request, timeout=12) as response:
+    with FEED.open(request, timeout=12) as response:
         return response.read(4_000_000)
 
 
-def candles(symbol, limit):
+def chart(symbol, params):
     ticker = urllib.parse.quote(INDICES.get(symbol, symbol + ".NS"))
-    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2y")
+    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?{params}")
     result = json.loads(body)["chart"]["result"][0]
     if result["meta"]["symbol"] != urllib.parse.unquote(ticker) or result["meta"]["currency"] != "INR":
         raise ValueError("Unexpected security")
+    return result
+
+
+def candles(symbol, limit):
+    result = chart(symbol, "interval=1d&range=2y")
     q = result["indicators"]["quote"][0]
     rows = {}
     for i, t in enumerate(result["timestamp"]):
@@ -84,42 +131,164 @@ def candles(symbol, limit):
         o, h, low, c = (round(v, 2) for v in values)
         if low <= min(o, c) <= max(o, c) <= h:
             rows[day] = [day, o, h, low, c, q["volume"][i] or 0]
-    if len(rows) < 60:
-        raise ValueError("Short history")
+    if not rows:
+        raise ValueError("No daily history")
     return [rows[d] for d in sorted(rows)]
 
 
+@lru_cache(maxsize=1)
+def _read_snapshot(path, modified, inode):
+    return json.loads(path.read_bytes())
+
+
 def snapshot():
-    return json.loads(SNAPSHOT.read_text()) if SNAPSHOT.exists() else {}
+    """Share immutable bars across dashboard requests until the atomic rename."""
+    try:
+        stat = SNAPSHOT.stat()
+    except FileNotFoundError:
+        return {}
+    return _read_snapshot(SNAPSHOT, stat.st_mtime_ns, stat.st_ino)
+
+
+def collect(symbols, load):
+    """Limit concurrency and stop sending requests if the provider throttles us."""
+    stop = threading.Event()
+    deadline = time.monotonic() + 480
+
+    def attempt(symbol):
+        if not stop.is_set() and time.monotonic() < deadline:
+            try:
+                return symbol, load(symbol)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403, 429):
+                    stop.set()
+            except (OSError, http.client.HTTPException, ValueError, LookupError, TypeError, OverflowError):
+                pass
+        return symbol, None
+
+    with ThreadPoolExecutor(4) as pool:
+        return dict(pool.map(attempt, symbols))
+
+
+def intraday_quote(symbol, day):
+    # Yahoo publishes current NSE REIT metadata under its RR-series ticker.
+    ticker = symbol + "-RR" if MEMBERS[symbol]["Series"] == "RR" else symbol
+    meta = chart(ticker, "interval=5m&range=1d")["meta"]
+    stamp = dt.datetime.fromtimestamp(meta["regularMarketTime"], IST)
+    if stamp.date() != day or stamp > now() + dt.timedelta(minutes=1) or not 555 <= stamp.hour*60+stamp.minute <= 930:
+        raise ValueError("Quote outside this session")
+    price, high, low, prior = (meta[k] for k in (
+        "regularMarketPrice", "regularMarketDayHigh", "regularMarketDayLow", "chartPreviousClose"))
+    if not all(math.isfinite(v) and v > 0 for v in (price, high, low, prior)) or not low <= price <= high:
+        raise ValueError("Invalid intraday range")
+    return dict(price=round(price, 2), high=round(high, 2), low=round(low, 2),
+                change=round(pct(price, prior), 2), at=stamp.isoformat(timespec="seconds"))
+
+
+def intraday(clock):
+    path = DATA / "intraday.json"
+    data = json.loads(path.read_bytes()) if path.exists() else {}
+    day = clock.date().isoformat()
+    if data.get("date") != day:
+        return dict(date=day, quotes={}, failed=[], full="", focus="")
+    return data
+
+
+def scan_intraday(clock, focus, full):
+    """Never merge unfinished prices into the daily cache or backtests."""
+    if not market_open(clock):
+        raise ValueError("Outside regular NSE hours.")
+    data = intraday(clock)
+    priority = sorted(set(focus) & UNIVERSE.keys())
+    symbols = priority + ([s for s in UNIVERSE if s not in priority] if full else [])
+    if not symbols:
+        return
+    quotes = data["quotes"]
+    failed = set(data["failed"])
+    updates = collect(symbols, lambda s: intraday_quote(s, clock.date()))
+    for symbol, quote in updates.items():
+        if not quote or quote["at"] < quotes.get(symbol, {}).get("at", ""):
+            failed.add(symbol)
+        else:
+            failed.discard(symbol)
+            quotes[symbol] = quote
+    stamp = clock.isoformat(timespec="seconds")
+    if full:
+        data["full"] = stamp
+    if priority:
+        data["focus"] = stamp
+    data["failed"] = sorted(failed)
+    path = DATA / "intraday.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, allow_nan=False))
+    temp.replace(path)
+    if not any(updates.values()):
+        raise RuntimeError("No new intraday quotes. Check provider availability and timestamps.")
+
+
+def reit_bars(day):
+    """Read the NSE security-wise daily report for REITs missing Yahoo history."""
+    stamp = dt.date.fromisoformat(day).strftime("%d%m%Y")
+    raw = fetch(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{stamp}.csv")
+    bars = {}
+    for row in csv.DictReader(raw.decode("utf-8-sig").splitlines(), skipinitialspace=True):
+        symbol = row["SYMBOL"]
+        if row["SERIES"] != "RR" or MEMBERS.get(symbol, {}).get("Series") != "RR":
+            continue
+        if dt.datetime.strptime(row["DATE1"], "%d-%b-%Y").date().isoformat() != day:
+            raise ValueError("Wrong report date")
+        o, h, low, c = (float(row[k]) for k in ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE"))
+        volume = int(row["TTL_TRD_QNTY"])
+        if 0 < low <= min(o, c) <= max(o, c) <= h and math.isfinite(h) and volume >= 0:
+            bars[symbol] = [day, o, h, low, c, volume]
+    return bars
+
+
+def supplement_reits(updates, previous):
+    benchmark = updates["NIFTY 50"]
+    missing = [s for s in UNIVERSE if MEMBERS[s]["Series"] == "RR" and
+               (not updates.get(s) or updates[s][-1][0] != benchmark[-1][0])]
+    if not missing:
+        return
+    cached = {s: {b[0]: b for b in previous.get(s, [])} for s in missing}
+    days = [bar[0] for bar in benchmark[-63:]]
+    reports = collect([day for day in reversed(days) if any(day not in cached[s] for s in missing)], reit_bars)
+    for symbol in missing:
+        rows = cached[symbol]
+        for day, report in reports.items():
+            if report and symbol in report:
+                rows[day] = report[symbol]
+        # Only publish consecutive recent bars. Missing dates would distort averages.
+        history = []
+        for bar in reversed(benchmark):
+            if bar[0] not in rows:
+                break
+            history.append(rows[bar[0]])
+        if history:
+            updates[symbol] = history[::-1]
 
 
 def scan():
     refresh_calendar()
     previous = snapshot().get("quotes", {})
     limit = session_limit(now())
-    failed = []
-
-    def load(s):
-        try:
-            return s, candles(s, limit)
-        except Exception as exc:
-            print(s, str(exc), flush=True)
-            failed.append(s)
-            return s, previous.get(s, [])
-
-    with ThreadPoolExecutor(4) as pool:
-        quotes = dict(pool.map(load, [*INDICES, *UNIVERSE]))
-    if not quotes["NIFTY 50"] or len(failed) == len(quotes):
+    updates = collect([*INDICES, *UNIVERSE], lambda s: candles(s, limit))
+    if not updates["NIFTY 50"] or len(updates["NIFTY 50"]) < 51:
         raise RuntimeError("Market feed unavailable. Check your connection and retry.")
+    supplement_reits(updates, previous)
+    failed = [s for s, rows in updates.items() if not rows or rows[-1][0] < updates["NIFTY 50"][-1][0]]
+    quotes = {s: rows or previous.get(s, []) for s, rows in updates.items()}
     date = quotes["NIFTY 50"][-1][0]
     if previous and date < previous["NIFTY 50"][-1][0]:
         raise RuntimeError("Feed returned older prices. Kept previous scan.")
     quotes = {s: [r for r in rows if r[0] <= date] for s, rows in quotes.items()}
-    if sum(bool(q and q[-1][0] == date) for q in quotes.values()) < 30:
+    if sum(bool(quotes[s] and quotes[s][-1][0] == date) for s in UNIVERSE) < len(UNIVERSE)*.9:
         raise RuntimeError("Incomplete feed. Kept previous scan.")
-    info = dict(date=date, scanned=now().isoformat(timespec="seconds"), failed=failed, quotes=quotes)
+    info = dict(date=date, scanned=now().isoformat(timespec="seconds"), failed=failed, quotes=quotes,
+                universe=len(UNIVERSE))
     temp = SNAPSHOT.with_suffix(".tmp")
-    temp.write_text(json.dumps(info, separators=(",", ":")))
+    with temp.open("w") as file:
+        json.dump(info, file, separators=(",", ":"), allow_nan=False)
     temp.replace(SNAPSHOT)
     return info
 
@@ -158,6 +327,7 @@ def signal(rows, benchmark):
     entry = round(last[2] * 1.001, 2)
     risk = round(max(atr * 1.25, .01 * entry), 2)
     return dict(day=last[0], price=c, change=round(pct(c, closes[-2]), 2), score=score, setup=setup,
+                atrPct=round(100 * atr / c, 6),
                 checks=checks, sma20=round(sma20, 2), sma50=round(sma50, 2), vol=round(vol, 2),
                 relative=round(relative, 2), rsi=round(rsi, 1), entry=entry, stop=round(entry-risk, 2),
                 target=round(entry+2*risk, 2), eligible=score >= 65 and c > sma50 and risk < entry)
@@ -172,9 +342,16 @@ def overview(info):
             continue
         if s in INDICES:
             indices[s] = rows[-253:]
-        else:
+        elif s in UNIVERSE:
             name, sector = UNIVERSE[s]
-            stocks.append(dict(symbol=s, name=name, sector=sector, rows=rows[-253:], **signal(rows, benchmark)))
+            stocks.append(dict(symbol=s, name=name, sector=sector, size=SIZES[s], rows=rows[-20:], **signal(rows, benchmark)))
+    # Rank volatility once across the entire close, before any watchlist or index filter.
+    # Tied observations share the midpoint of their ranks. A lone stock has no peers.
+    ranges = sorted(stock["atrPct"] for stock in stocks)
+    for stock in stocks:
+        value = stock["atrPct"]
+        rank = (bisect_left(ranges, value) + bisect_right(ranges, value) - 1) / 2
+        stock["riskScore"] = round(100 * rank / (len(ranges) - 1)) if len(ranges) > 1 else None
     stocks.sort(key=lambda x: (x["eligible"], x["score"], x["relative"]), reverse=True)
     return dict(date=day, scanned=info["scanned"], failed=info["failed"], indices=indices, stocks=stocks)
 
@@ -224,7 +401,7 @@ def backtest(info, symbol, threshold, days, cost):
     index = quotes["NIFTY 50"]
     bench = {row[0]: index[i-20:i+1] for i, row in enumerate(index) if i >= 20}
     trades = []
-    for s in UNIVERSE if symbol == "All" else [symbol]:
+    for s in UNIVERSE if symbol == "All" else GROUPS.get(symbol, [symbol]):
         trades.extend(simulate(s, quotes.get(s, []), bench, threshold, days, cost))
     trades.sort(key=lambda t: t["end"], reverse=True)
     values = [t["net"] for t in trades]

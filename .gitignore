@@ -4,6 +4,7 @@
 backups/
 desk.json
 market.json
+intraday.json
 holidays.json
 *.sdb
 damaged-*.bin
@@ -13,6 +14,7 @@ damaged-*.bin
 *.csv
 /data/*
 !/data/nifty50.csv
+!/data/nifty500.csv
 *.xlsx
 *.xls
 *.bak

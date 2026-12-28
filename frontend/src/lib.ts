@@ -1,6 +1,7 @@
 export type Bar = [string, number, number, number, number, number]
-export type Stock = {
-  symbol:string; name:string; sector:string; rows:Bar[]; price:number; change:number; score:number;
+export type Company = {symbol:string; name:string; sector:string; size:number}
+export type Stock = Company & {
+  rows:Bar[]; price:number; change:number; score:number; riskScore:number|null; atrPct:number;
   setup:'Breakout'|'Pullback'|'Near breakout'|'Momentum'|'Weak trend'; eligible:boolean; sma20:number; sma50:number; vol:number; relative:number; rsi:number;
   checks:[string,number,boolean][]; entry:number; stop:number; target:number
 }
@@ -12,8 +13,11 @@ export type Fill = {
 export type Desk = {
   rev:number; capital:number; risk:number; allocation:number; auto:boolean; read:string[]; watch:string[]
 }
-export type Status = {running:boolean; rev:number; error:string; today:string; backupError?:boolean}
+export type Status = {running:boolean; job:string; rev:number; error:string; intradayError:string; today:string; backupError?:boolean; marketOpen?:boolean}
+export type Quote = {price:number; high:number; low:number; change:number; at:string}
 export type Data = {desk:Desk; market:Market; today:string; expected:string; symbols:string[];
+  companies:Record<string,Company>;
+  intraday:{date:string; quotes:Record<string,Quote>; failed:string[]; full:string; focus:string};
   real:Fill[]; paper:Fill[]; recorded:Fill[]; simulated:Fill[]; status:Status}
 export type Modal = {kind:string; symbol?:string; side?:string; lot?:Fill}
 export type Save = (action:string, fields:object, message?:string)=>Promise<boolean>
@@ -25,7 +29,8 @@ export const signed = (v:number) => `${v>0?'+':''}${num(v)}%`
 export const tone = (v:number) => v>0?'positive':v<0?'negative':'muted'
 export const date = (d:string, long=false) => new Date(d+'T12:00:00').toLocaleDateString('en-GB',
   {day:'numeric',month:'short',year:long?'numeric':undefined})
-export const match = (r:Stock,text:string)=>(r.symbol+' '+r.name).toLowerCase().includes(text.trim().toLowerCase())
+export const match = (r:Company,text:string)=>(r.symbol+' '+r.name).toLowerCase().includes(text.trim().toLowerCase())
+export const universes = [500,200,100,50]
 export const sum = <T,>(rows:T[],value:(r:T)=>number) => rows.reduce((n,r)=>n+value(r),0)
 
 export async function api<T>(path:string, payload?:object):Promise<T>{

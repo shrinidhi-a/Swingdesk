@@ -103,7 +103,7 @@ export function Breadth({market}:{market:Market}){
   const color=colors[Math.min(4,Math.floor(fraction*5))]
   return <section className="card breadth">
     <div className="flex"><h2>Market breadth</h2>
-      <span className="info" tabIndex={0}><Info size={16}/><span>Share of scanned Nifty 50 stocks that rose today, counting unchanged stocks as half. Below 40% is bearish, above 60% is bullish.</span></span>
+      <span className="info" tabIndex={0}><Info size={16}/><span>Share of scored Nifty 500 stocks that rose at the latest close, counting unchanged stocks as half. Below 40% is bearish, above 60% is bullish.</span></span>
     </div>
     <div className="meter">
       <svg viewBox="0 0 248 130" aria-label={`${num(fraction*100,0)}% advancing breadth`}>
@@ -113,7 +113,7 @@ export function Breadth({market}:{market:Market}){
           <circle cx={13} cy={122} r={11} fill="white" className="marker"/><circle cx={13} cy={122} r={7} fill={color}/>
         </g>
       </svg>
-      <div className="mood"><strong style={{color}}>{mood}</strong><small>NIFTY 50</small></div>
+      <div className="mood"><strong style={{color}}>{mood}</strong><small>NIFTY 500</small></div>
     </div>
     <div className="counts">
       {[[up,'Advances',MoveUpRight,'positive'],[flat,'Unchanged',Minus,'muted'],[down,'Declines',MoveDownRight,'negative']].map(([count,label,Icon,cls]:any)=>

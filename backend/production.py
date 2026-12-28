@@ -37,9 +37,10 @@ def validate_domain(domain):
 
 
 class Application:
-    def __init__(self, domain, account):
+    def __init__(self, domain, account, proxy_ip=None):
         validate_domain(domain)
         self.domain = domain
+        self.proxy_ip = proxy_ip
         self.origin = "https://" + domain
         self.username = account["username"]
         self.password_hash = account["hash"]
@@ -88,6 +89,9 @@ class Application:
             self.verifying.release()
 
     def dispatch(self, req):
+        # Check the direct connection, never a client-supplied forwarding header.
+        if self.proxy_ip and req.remote_addr != self.proxy_ip:
+            return error("Unrecognized proxy.", 403)
         if req.environ.get("HTTP_HOST") != self.domain:
             return error("Unrecognized host.", 403)
         path = req.path
@@ -155,10 +159,11 @@ def main():
     if not manage.ACCOUNT.exists() or not manage.KEY.exists():
         raise SystemExit("Missing account or backup key. Initialize with python -m backend.manage init before first use.")
     Fernet(manage.KEY.read_bytes())
-    app = Application(os.environ.get("SWING_DOMAIN", ""), json.loads(manage.ACCOUNT.read_bytes()))
+    app = Application(os.environ.get("SWING_DOMAIN", ""), json.loads(manage.ACCOUNT.read_bytes()),
+                      proxy_ip=os.environ.get("SWING_PROXY_IP"))
     for job in (server.scheduler, manage.backup_loop):
         threading.Thread(target=job, daemon=True).start()
-    serve(app, host="0.0.0.0", port=8765, threads=6, channel_timeout=45,
+    serve(app, host=os.environ.get("SWING_BIND", "0.0.0.0"), port=8765, threads=6, channel_timeout=45,
           max_request_body_size=MAX_BODY, max_request_header_size=16384, ident="Swingdesk")
 
 

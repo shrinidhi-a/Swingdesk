@@ -10,7 +10,7 @@
 !frontend/public/mark.svg
 !frontend/public/logos/*.webp
 !frontend/public/logos/*.png
-!data/nifty50.csv
+!data/nifty500.csv
 !backend/__init__.py
 !backend/server.py
 !backend/market.py

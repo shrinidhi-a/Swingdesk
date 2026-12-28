@@ -52,6 +52,15 @@ class AccessTests(IsolatedData):
                 production.Application(domain, self.account)
         self.assertEqual(self.client.get("/api/session", base_url="https://wrong.example.test").status_code, 403)
 
+    def test_only_configured_proxy_can_connect(self):
+        client = Client(production.Application("desk.example.test", self.account, proxy_ip="192.0.2.1"))
+        response = client.get("/api/session", base_url=self.site,
+                              environ_overrides={"REMOTE_ADDR": "192.0.2.2"},
+                              headers={"X-Forwarded-For": "192.0.2.1"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(client.get("/healthz", base_url=self.site,
+                                    environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).status_code, 200)
+
     def test_no_anonymous_access(self):
         for name in ("desk", "research", "status"):
             self.assertEqual(self.client.get("/api/"+name, base_url=self.site).status_code, 401)
