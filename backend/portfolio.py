@@ -6,7 +6,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable
 
-from . import conditions, exits, market as m, scoring
+from . import conditions, exits, market as m, news, scoring
 
 
 VERSION = "portfolio-1.2"
@@ -461,7 +461,41 @@ def exit_study(config, signals):
             for key in config["strategies"]}
 
 
-def compare(info, raw, *, prepared=None, progress=None):
+def news_study(config, signals, dates, rows):
+    """One predeclared adverse-news exclusion, evaluated on held-out entries only."""
+    archive = news.History(rows)
+    accounts = {key: Portfolio(config, audit=False) for key in config["strategies"]}
+    stats = {key: dict(candidates=0, covered=0, directional=0, excluded=0, exclusions=[]) for key in accounts}
+    for i, (ranked, bars, _, _, reading) in enumerate(signals):
+        clock = dt.datetime.fromisoformat(dates[i]+"T09:15:00+05:30")
+        decisions = {}
+        for key, account in accounts.items():
+            summary = stats[key]
+            kept = []
+            for symbol, plan in ranked[key]:
+                if symbol not in decisions:
+                    items = archive.before(symbol, clock)
+                    decisions[symbol] = (bool(items), news.score(items))
+                covered, result = decisions[symbol]
+                value = result["value"]
+                summary["candidates"] += 1
+                summary["covered"] += covered
+                summary["directional"] += value is not None
+                if value is not None and value <= -20:
+                    summary["excluded"] += 1
+                    summary["exclusions"].append(dict(day=dates[i], symbol=symbol, **result))
+                else:
+                    kept.append((symbol, plan))
+            account.step(key, kept, bars, i == len(signals)-1, reading["label"])
+    for key, account in accounts.items():
+        result = account.report()
+        stats[key].update(trades=len(account.trades), open=len(account.book),
+                          **{k: result[k] for k in ("net", "drawdown", "expectancy", "stale", "winRate")})
+    return dict(version=news.VERSION, fingerprint=news.fingerprint(rows), results=stats,
+                first=archive.first.isoformat() if archive.first else None)
+
+
+def compare(info, raw, *, prepared=None, progress=None, observations=None):
     config = settings(raw)
     members, earnings = sources()
     pair = config["strategies"]
@@ -530,6 +564,9 @@ def compare(info, raw, *, prepared=None, progress=None):
     if progress:
         progress("Comparing exit policies", 96)
     heldout["exits"] = exit_study(config, signals[split:])
+    if observations is None:
+        observations = news.read()["items"]
+    heldout["news"] = news_study(config, signals[split:], dates[first+split:last+1], observations)
     return dict(version=VERSION, exitVersion=exits.VERSION, config=config, data=coverage, training=training, heldout=heldout,
                 ranking=(dict(version=scoring.VERSION, profiles=scoring.PROFILES, top=scoring.TOP,
                               bands=scoring.BANDS) if "broad" in pair else None),

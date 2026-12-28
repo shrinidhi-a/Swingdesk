@@ -156,6 +156,9 @@ class Research:
             return reference()
         result = {}
         names = sorted(set(tracked) & m.UNIVERSE.keys())
+        # Capture pre-open observations before potentially slow ratio lookups.
+        if task in ("research", "news", "company") and (manual or task == "company" or news.scheduled(clock)):
+            result.update(news.refresh(names, single=task == "company"))
         if task in ("research", "fundamentals"):
             if manual:
                 m.fundamentals.cache_clear()
@@ -169,8 +172,6 @@ class Research:
             with ThreadPoolExecutor(2) as pool:
                 items = pool.map(lambda s: m.fundamentals(s, clock.date(), self.stamps.get(s, "")), names)
                 result["ratiosReady"] = sum(bool(item) for item in items)
-        if task in ("research", "news", "company") and (manual or task == "company" or news.scheduled(clock)):
-            result.update(news.refresh(names, single=task == "company"))
         return result
 
     def start(self, task, tracked, manual=False):
@@ -187,8 +188,10 @@ class Research:
             with self.lock:
                 entry = dict(at=m.now().isoformat(timespec="seconds"), **result)
                 if task == "research":
-                    self.health.update(news=entry, fundamentals=entry)
-                else:
+                    self.health["fundamentals"] = entry
+                    if "news" in result:
+                        self.health["news"] = entry
+                elif task != "news" or result:
                     self.health[task] = entry
                 self.revision += 1
                 self.busy = False

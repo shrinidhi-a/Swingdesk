@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend import market as m, portfolio as p, server
+from backend import market as m, news, portfolio as p, replay, server
 
 
 def config(**changes):
@@ -103,6 +103,34 @@ class Comparison(unittest.TestCase):
         self.rows = [[d, 100+i, 100.5+i, 99.5+i, 100+i, 1000] for i,d in enumerate(self.days)]
         self.info = dict(date=self.days[-1], quotes={"NIFTY 50": [bar(d) for d in self.days],
                                                    "ITC": self.rows, "ABB": self.rows})
+
+    def test_news_experiment_respects_open_and_keeps_original_curves(self):
+        worker = replay.Worker()
+        params = config(slots=1, slippage=5, brokerage=12)
+        first = self.days[231]
+        row = dict(id="1"*24, symbols=["ABB"], title="ABB profit falls", source="BSE", feed="BSE",
+                   published=self.days[230]+"T17:00:00+05:30", seen=first+"T09:15:00+05:30",
+                   url="https://www.bseindia.com/notice.pdf")
+        with patch.object(m, "snapshot", return_value=self.info):
+            base = worker.run("compare", params, False)
+            news.save(dict(items=[row], health={}))
+            late = worker.run("compare", params, False)
+            news.save(dict(items=[dict(row, seen=first+"T09:14:59+05:30")], health={}))
+            early = worker.run("compare", params, False)
+        for result in (early, late):
+            self.assertEqual(base["training"], result["training"])
+            for key in ("results", "folds", "exits"):
+                self.assertEqual(base["heldout"][key], result["heldout"][key])
+        def experiment(report):
+            return report["heldout"]["news"]["results"]["baseline"]
+        original = base["heldout"]["results"]["baseline"]
+        self.assertEqual(experiment(base)["net"], original["net"])
+        self.assertEqual(experiment(base)["trades"], len(original["trades"]))
+        self.assertEqual(experiment(base)["covered"], 0)
+        self.assertEqual(experiment(late)["exclusions"][0]["day"], self.days[232])
+        self.assertEqual(experiment(early)["exclusions"][0]["day"], first)
+        self.assertEqual(experiment(early)["excluded"], experiment(late)["excluded"]+1)
+        self.assertLess(experiment(early)["covered"], experiment(early)["candidates"])
 
     def test_replay_same_fills_dates_benchmark_and_tie_break(self):
         with patch.object(m, "snapshot", return_value=self.info):

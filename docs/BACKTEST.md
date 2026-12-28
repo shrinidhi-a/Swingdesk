@@ -6,7 +6,7 @@ The [held-out exit comparison](EXITS.md) reuses both strategies’ ranked signal
 
 ## Reproduce a baseline
 
-1. Complete a closing scan. Privately retain that `.data/market.json` and any `.data/backtest-inputs.json` alongside the application version. The price cache rolls forward and providers can revise old bars.
+1. Complete a closing scan. Privately retain that `.data/market.json` and any `.data/backtest-inputs.json` alongside the application version. For the [held-out news filter](NEWS.md#point-in-time-research), retain `.data/news.json` as well. The price cache rolls forward and providers can revise old bars.
 2. Select **Setup score** and **Breakout**, **Nifty 500**, ₹1,00,000, 0.5% risk, 20% allocation and 5 holdings. Under **Dates, holding period & costs**, leave dates blank, use 7 sessions, 60% training, 5 bps slippage per side and ₹0 brokerage per order.
 3. Run the comparison. Review coverage in **Training** and **Held-out test**. Check the number of trades, the benchmark, drawdown and simulated exits even when the net return looks good.
 4. **Export run** saves the settings, rule version, input fingerprint, evaluation dates, portfolio curves, trades, open marks and walk-forward selections. The raw quotes are separate. To replay, use the same version and a private copy of the saved input files in an isolated directory with `SWING_DATA_DIR=/path/to/copy SWING_PORT=8766 python3 -m backend.server`. Disable automatic scans in that copy before startup by putting `{"auto":false,"capital":0,"risk":0.5,"allocation":25,"watch":[],"fills":[],"read":[],"rev":0}` in its **new** `desk.json`. Open `http://127.0.0.1:8766` and repeat the settings. Never overwrite the active journal.

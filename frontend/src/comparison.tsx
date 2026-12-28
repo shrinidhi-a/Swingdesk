@@ -3,6 +3,7 @@ import {Download,FlaskConical,Play} from 'lucide-react'
 import {api,cash,date,num,replay,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
 import {ScoreStudy,type Ranking,type Study} from './scoring'
 import {ExitReport,ExitSettings,values,type Params,type Study as ExitStudy} from './exits'
+import {NewsHistory} from './news'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
 export type Options={version:string;strategies:Strategy[];historical:string[];exitParams:Params}
@@ -16,11 +17,14 @@ type Result=Curve & {trades:Trade[];open:unknown[];skipped:number;stale:number;w
 type Period={dates:string[];coverage:number[];paused:number;benchmark:Curve;results:Record<string,Result>;
   conditions:Reading[];study:Study|null
   folds:{through:string;start:string;end:string;leader:string;returns:Record<string,number>;net:number|null}[]}
+type NewsStudy={version:string;first:string|null;results:Record<string,{
+  candidates:number;covered:number;directional:number;excluded:number;trades:number;net:number;drawdown:number;
+  expectancy:number|null;stale:number;open:number;exclusions:{day:string;symbol:string;value:number}[]}>}
 type Run={version:string;snapshot:string;config:{strategies:string[];universe:string;capital:number};
   conditions:{version:string;historical:boolean}
   ranking:Ranking|null
   data:{fingerprint:string;shocks:[string,string][];historical:boolean;warmup:number;universeSize:number;events:number};
-  heldout:Period & {exits:ExitStudy};training:Period}
+  heldout:Period & {exits:ExitStudy;news:NewsStudy};training:Period}
 type Names=Record<string,string>
 
 const colors=['#6746e5','#078775','#c0711a','#596882']
@@ -111,6 +115,31 @@ function download(run:Run){
   setTimeout(()=>URL.revokeObjectURL(link.href),1000)
 }
 
+function NewsComparison({part,names}:{part:Run['heldout'];names:Names}){
+  const {news,results}=part
+  const amount=(v:number|null)=>v==null?'—':cash(v)
+  return <section className="card table-card report">
+    <div className="section-head"><h2>Held-out news filter</h2><small>{news.version}</small></div>
+    <div className="note">Skip candidates with a News Score ≤ −20 just before the 09:15 IST open.
+      Same rankings, costs, sizing rules and exits. Unknowns stay eligible. Only headlines published and first seen before entry day’s open count.
+      {' '}{news.first?`Retained observations start ${date(news.first.slice(0,10),true)}.`:'No retained observations.'}</div>
+    <div className="scroll"><table><thead><tr>{['Strategy','Filter','Net return','Drawdown','Closed trades','Expectancy'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{Object.entries(news.results).flatMap(([k,r])=>[results[k],r].map((v,i)=><tr key={k+i}>
+        <td>{names[k]}</td><td>{i?'On':'Off'}</td><td>{signed(v.net)}</td><td>{signed(v.drawdown)}</td>
+        <td>{typeof v.trades==='number'?v.trades:v.trades.length}</td><td>{amount(v.expectancy)}</td></tr>))}</tbody>
+    </table></div>
+    {Object.entries(news.results).map(([k,r])=><div className="note" key={k}>
+      <b>{names[k]}</b> · {r.candidates} candidate sessions · {r.covered} with news · {r.directional} scored · {r.candidates-r.covered} unknown · {r.excluded} excluded.
+      {(r.stale>0||r.open>0)&&` Filtered: ${r.stale} missing marks, ${r.open} positions open.`}
+      <p className="amber">{!r.excluded?'No exclusions. This period cannot show whether the filter helps.':
+        'Coverage depends on the companies followed. Repeated signals may concern the same event. Treat differences as exploratory.'}</p>
+      {!!r.excluded&&<details><summary>Review exclusions · first 20</summary>
+        {r.exclusions.slice(0,20).map(x=><div className="flex" key={x.day+x.symbol}>{x.day} · {x.symbol} · {x.value}
+          <NewsHistory symbol={x.symbol} at={x.day}/></div>)}</details>}
+    </div>)}
+  </section>
+}
+
 function Report({run,names}:{run:Run;names:Names}){
   const [held,setHeld]=useState(true)
   const part=held?run.heldout:run.training
@@ -152,6 +181,7 @@ function Report({run,names}:{run:Run;names:Names}){
       </div>
     </section>
     {held&&<ExitReport study={run.heldout.exits} names={names}/>}
+    {held&&run.heldout.news&&<NewsComparison part={run.heldout} names={names}/>}
     <Equity key={String(held)} part={part} names={names}/>
     {part.study&&run.ranking&&<ScoreStudy study={part.study} ranking={run.ranking}/>}
     <Exposure part={part} names={names} rules={run.conditions}/>

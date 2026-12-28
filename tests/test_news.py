@@ -48,6 +48,9 @@ class NewsTests(unittest.TestCase):
         row, = news.parse("NSE", raw, self.clock)[0]
         self.assertEqual(row["symbols"], ["INFY"])
         self.assertEqual(len(list(news.unique([row, dict(row, url="other")]))), 1)
+        title = "Infosys announces that its auditor did resign after the latest board meeting"
+        opposite = title.replace("did resign", "did not resign")
+        self.assertEqual(len(list(news.unique([dict(row, title=title), dict(row, title=opposite, url="other")]))), 2)
         with self.assertRaises(ValueError):
             news.parse("NSE", rss(date="28-Dec-2026 18:00:00"), self.clock)
 
@@ -119,3 +122,24 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(len(result["evidence"]), 2)
         self.assertEqual(news.score([loss, story("Credit rating downgraded"), story("Profit falls")])["value"], -100)
         self.assertEqual(news.score([gain, story("Profit rises"), story("Reduces debt")])["value"], 100)
+
+    def test_history_excludes_late_future_and_superseding_reports(self):
+        self.now.return_value = self.clock+dt.timedelta(hours=2)
+        cutoff = self.clock.isoformat()
+        first = dict(news.parse("Companies", rss(), self.clock)[0][0],
+                     seen=(self.clock-dt.timedelta(microseconds=1)).isoformat())
+        revision = dict(first, title="Infosys profit falls", id="b"*24, seen=cutoff)
+        late = dict(first, id="c"*24, url="https://news.google.com/late",
+                    seen=(self.clock+dt.timedelta(minutes=1)).isoformat())
+        archive = news.History([revision, late, first])
+        self.assertEqual([r["id"] for r in archive.before("INFY", self.clock)], [first["id"]])
+        self.assertFalse(archive.before("INFY", self.clock+dt.timedelta(days=7)))
+        news.save(dict(items=[revision, late, first], health={}))
+        report = server.read_api("/api/news-history", "INFY", cutoff)
+        self.assertEqual(report["score"]["value"], 20)
+        self.assertFalse(server.read_api("/api/news-history", "INFY", first["seen"])["items"])
+        for at in ("", "2026-12-28", "2026-12-29T09:15:00+05:30"):
+            with self.assertRaises(ValueError):
+                server.read_api("/api/news-history", "INFY", at)
+        with self.assertRaises(ValueError):
+            news.validate(dict(items=[dict(first, seen="2024-01-01T00:00:00+05:30")], health={}))

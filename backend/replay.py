@@ -4,7 +4,7 @@ import threading
 import uuid
 from collections import OrderedDict
 
-from . import conditions, market as m, portfolio, scoring
+from . import conditions, market as m, news, portfolio, scoring
 
 
 def inputs():
@@ -35,7 +35,11 @@ class Worker:
 
     def run(self, kind, params, background):
         version = inputs()
-        key = (kind, json.dumps(params, sort_keys=True, allow_nan=False))
+        # Freeze evidence for this run. A news update changes comparison reuse
+        # without invalidating price signals, trading books or an in-flight run.
+        observations = news.read()["items"] if kind == "compare" else None
+        key = (kind, json.dumps(params, sort_keys=True, allow_nan=False),
+               news.fingerprint(observations) if observations is not None else None)
         with self.lock:
             for ticket, job in list(self.jobs.items()):
                 if job["version"] == version and job["key"] == key:
@@ -66,7 +70,8 @@ class Worker:
                 if not info:
                     raise ValueError("Run a closing scan first.")
                 if kind == "compare":
-                    result = portfolio.compare(info, params, prepared=self.prepared, progress=progress)
+                    result = portfolio.compare(info, params, prepared=self.prepared, progress=progress,
+                                               observations=observations)
                 else:
                     progress("Testing setup rules", 10)
                     result = m.backtest(info, **params, progress=progress)

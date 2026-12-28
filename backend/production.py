@@ -129,7 +129,7 @@ class Application:
         try:
             if req.method == "POST":
                 return reply(server.write_api(path, body))
-            return reply(server.read_api(path, req.args.get("symbol", "")))
+            return reply(server.read_api(path, req.args.get("symbol", ""), req.args.get("at", "")))
         except (TypeError, KeyError, ValueError, OverflowError) as exc:
             return error(str(exc) if type(exc) is ValueError else "Invalid request.", 400)
         except LookupError:

@@ -52,7 +52,8 @@ MATCH = re.compile(r"(?<!\w)(?:"+"|".join(map(re.escape, sorted(ALIASES, key=len
 def timestamp(value):
     for fmt in ("%d-%b-%Y %H:%M:%S", "%d %b, %Y %z"):
         try:
-            return dt.datetime.strptime(value, fmt).replace(tzinfo=m.IST)
+            stamp = dt.datetime.strptime(value, fmt)
+            return stamp.astimezone(m.IST) if stamp.tzinfo else stamp.replace(tzinfo=m.IST)
         except ValueError:
             pass
     stamp = parsedate_to_datetime(value)
@@ -146,7 +147,12 @@ def validate(state):
     if not isinstance(state["health"], dict) or not isinstance(state["items"], list):
         raise ValueError("Invalid news archive.")
     for row in state["items"]:
-        if (not valid_link(row["url"], row["feed"]) or row["published"] > row["seen"]
+        published, seen = (dt.datetime.fromisoformat(row[k]) for k in ("published", "seen"))
+        if (not valid_link(row["url"], row["feed"])
+                or not all(stamp.utcoffset() == dt.timedelta(hours=5, minutes=30) for stamp in (published, seen))
+                or published > seen
+                or not isinstance(row["symbols"], list) or any(not isinstance(s, str) for s in row["symbols"])
+                or not isinstance(row["title"], str) or not isinstance(row["source"], str)
                 or not re.fullmatch("[0-9a-f]{24}", row["id"])):
             raise ValueError("Invalid news record.")
     for rows in state.get("calendar", {}).values():
@@ -285,7 +291,7 @@ def refresh(names, single=False):
                     events[name] = rows
                 continue
             for row in rows:
-                items.setdefault(row["id"], dict(row, seen=at))
+                items.setdefault(row["id"], dict(row, seen=clock.isoformat()))
         ordered = sorted(items.values(), key=lambda x: x["published"], reverse=True)
         save(dict(state, items=ordered[:30000], health=health, calendar=events,
                   updated=at if not single else state.get("updated")))
@@ -329,7 +335,8 @@ def unique(items):
         bucket = groups.setdefault(key, [])
         if link in links or any(tokens == old or (len(tokens) >= 7 and
                 len(tokens & old) >= .88*len(tokens | old) and
-                {t for t in tokens ^ old if re.search(r"\d", t)} == set()) for old in bucket):
+                not any(re.search(r"\d", t) or t in {"no", "not", "never", "denies", "without"}
+                        for t in tokens ^ old)) for old in bucket):
             continue
         bucket.append(tokens)
         links.add(link)
@@ -419,3 +426,42 @@ def score(items):
                 conflict=(any(x > 0 for x in points) and any(x < 0 for x in points))
                 or any(x["sentiment"] == "Mixed" for x in items),
                 evidence=[x["id"] for x in evidence.values()])
+
+
+def fingerprint(rows):
+    # Article IDs include the original title, feed, URL and publication time.
+    digest = hashlib.sha256(VERSION.encode())
+    for row in rows:
+        digest.update(json.dumps([row["id"], row["seen"], row["symbols"]]).encode())
+    return digest.hexdigest()
+
+
+class History:
+    """Evaluate only observations available strictly before a given decision."""
+    def __init__(self, rows):
+        self.companies = {}
+        self.first = None
+        for row in rows:
+            published, seen = (dt.datetime.fromisoformat(row[k]) for k in ("published", "seen"))
+            if self.first is None or seen < self.first:
+                self.first = seen
+            for symbol in row["symbols"]:
+                self.companies.setdefault(symbol, []).append((published, seen, row))
+
+    def before(self, symbol, clock):
+        lower = clock-dt.timedelta(days=7)
+        # Filter *before* grouping: a later revision must never hide the original.
+        available = (row for published, seen, row in self.companies.get(symbol, ())
+                     if lower <= published < clock and seen < clock)
+        return [assess(row, clock) for row in unique(available)]
+
+
+def history(symbol, at):
+    clock = dt.datetime.fromisoformat(at)
+    if clock.tzinfo is None or clock > m.now() or clock.year < 1990:
+        raise ValueError("Choose a past time with a timezone.")
+    clock = clock.astimezone(m.IST)
+    archive = History(read()["items"])
+    items = archive.before(symbol, clock)
+    return dict(at=clock.isoformat(), items=items, score=score(items), version=VERSION,
+                first=archive.first.isoformat() if archive.first and archive.first < clock else None)

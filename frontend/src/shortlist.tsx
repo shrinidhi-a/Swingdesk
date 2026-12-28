@@ -3,7 +3,7 @@ import {ChevronRight,Save} from 'lucide-react'
 import {api,cash,date,num,signed,sum,tone,universes} from './lib'
 import type {Options} from './comparison'
 import {BookmarkButton,Name,type Props} from './research'
-import {CompanyNews} from './news'
+import {CompanyNews,NewsHistory} from './news'
 import {active,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
 type Config={strategy:string;universe:string;sectorLimit:number;correlation:number;exitRule?:Rule;avoidEvents?:string}
@@ -12,7 +12,7 @@ type Plan=Levels & {symbol:string;sector:string;setup:string;price:number;score:
   qty:number|null;cost:number|null;loss:number|null;ratio:number;
   history:{start:string;end:string;count:number;insufficient:boolean;win:number|null;mean:number|null}}
 type Review={status:string;matches:{name:string;price:number;qty:number;pnl:number|null;remaining?:number;exitRule?:Rule;days?:number}[]}
-type List={id:string;eligible:true;config:Config;day:string;due:string;condition:string;version:string;scale:number;rule:string;
+type List={id:string;saved?:string;eligible:true;config:Config;day:string;due:string;condition:string;version:string;scale:number;rule:string;
   cash:number|null;limits:{risk:number;allocation:number;capital:number};plans:Plan[];reason:string}
 type Report={rev:number;config:Config;result:List|{eligible:false;reason:string};frozen:List|null;
   history:{day:string;id:string;saved:string}[];review:Record<string,Review>}
@@ -56,6 +56,7 @@ function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:numbe
     </div>
     <small>Exit: {policy(rule)}{rule&&` · ${active(rule,x)||'Adjust after each close'} · ${rule.extend?'7 sessions before extension':'7 sessions'}`}</small>
     {!archive&&<CompanyNews symbol={x.symbol} compact/>}
+    {list.saved&&<NewsHistory symbol={x.symbol} at={list.saved}/>}
     {archive&&<div className="sources"><b>{review?.status||'Awaiting the completed session'}</b>
       {review&&<p>{review.matches.length?'Independent paper activity':'No matching paper purchases.'}</p>}
       {review?.matches.map((v,i)=><p key={i}>{v.name} · {v.qty} shares at {cash(v.price)}
@@ -163,7 +164,7 @@ export function Shortlist(props:Props){
     </section>
     {(!r.eligible||!r.plans.length)&&<section className="card test shortlist"><h2>No new candidates</h2>
       <p>{r.reason}</p></section>}
-    {r.eligible&&r.plans.map((x,i)=><Candidate key={r.id+x.symbol} plan={x} rank={i+1} list={r}
+    {r.eligible&&r.plans.map((x,i)=><Candidate key={r.id+x.symbol} plan={x} rank={i+1} list={{...r,saved:r.saved||saved?.saved}}
       review={report.review[x.symbol]} props={props} archive={!!selected||!!frozen}/>)}
     {previous&&<button className="link" disabled={busy} onClick={()=>navigate(previous.id)}>
       Review {date(previous.day,true)} close · {previous.saved.slice(11,16)} IST</button>}

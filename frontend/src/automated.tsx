@@ -3,7 +3,7 @@ import {Download,Pause,Play,Plus,Radar,Square,Trash2} from 'lucide-react'
 import {api,cash,date,signed,tone,universes,type Data} from './lib'
 import {fields,type Options} from './comparison'
 import {Metrics} from './trading'
-import {NewsBadge} from './news'
+import {NewsBadge,NewsHistory} from './news'
 import {active,changeText,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
 type Plan=Levels & {symbol:string;day:string;due:string;entry:number;stop:number;target:number;qty:number;budget:number;risk:number}
@@ -154,7 +154,7 @@ function Detail({a,index,busy,change,fail}:{a:Account;index:number;busy:boolean;
       {[...a.events].reverse().map((e,i)=><tr key={i}>
         <td>{date(e.at.slice(0,10),true)} · {e.at.slice(11,19)}</td>
         <td>{e.kind} {e.ambiguous&&<span className="tag amber">Ambiguous</span>}</td>
-        <td>{e.symbol||'—'}</td><td>{e.due||e.day||'—'}</td><td>{e.qty??'—'}</td>
+        <td>{e.symbol||'—'}{e.symbol&&<NewsHistory symbol={e.symbol} at={e.kind==='Plan'||!e.day||e.at.slice(0,10)<e.day?e.at:e.day}/>}</td><td>{e.due||e.day||'—'}</td><td>{e.qty??'—'}</td>
         <td>{e.entry||e.price?cash((e.entry??e.price)!):'—'}</td><td>{e.fee!=null?cash(e.fee):'—'}</td>
         <td>{e.pnl!=null?cash(e.pnl):'—'}</td><td>{e.reason||'—'}{changeText(e)}{e.remaining!=null?` · ${e.remaining} left`:''}</td></tr>)}
     </Table>

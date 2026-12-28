@@ -68,7 +68,7 @@ docker compose exec -T app python -m backend.manage list
 docker compose exec -T app python -m backend.manage verify ARCHIVE.sdb
 ```
 
-Restore replaces all data files. Restoring an archive from before automated portfolios or shortlists were created removes them from active use. The pre-restore copy retains the previous data. `import-journal` imports only the manual books and settings. Use a full encrypted archive to move automated portfolios and shortlists.
+Encrypted archives also include news observations, read status, feed preferences and the event calendar. Restore replaces all data files. Restoring an older archive removes any newer books, lists or news absent from that archive. The pre-restore copy retains the previous data. `import-journal` imports only the manual books and settings. Use a full encrypted archive to move automated portfolios, shortlists and historical news.
 
 Replace `ARCHIVE.sdb` with an exact name from `list`. Both volumes reside on the **same host**. For protection against server loss, copy archives off the server. For example, run this on your trusted workstation or backup host, using your own scheduler for recurring copies:
 

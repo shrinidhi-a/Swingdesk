@@ -15,7 +15,7 @@ type Report={items:Story[];health:Record<string,Health>;shortlist:string[];updat
 const empty:Report={items:[],health:{},shortlist:[],updated:null,now:'',read:[],sources:[],disabled:[],cadence:'',
   calendar:{events:[],start:'',end:'',problems:['Calendar']},scores:{}}
 const News=createContext({report:empty,read:new Set<string>(),bySymbol:new Map<string,Story[]>(),error:'',
-  mark:(_ids:string[])=>{},reload:()=>{},inspect:(_symbol:string)=>{}})
+  mark:(_ids:string[])=>{},reload:()=>{},inspect:(_symbol:string,_at?:string)=>{}})
 export const useNews=()=>useContext(News)
 const official=(x:Story)=>['NSE','BSE','RBI','SEBI'].includes(x.feed)
 const time=(stamp?:string|null,dayOnly=false)=>stamp?date(stamp.slice(0,10))+(dayOnly?'':` · ${stamp.slice(11,16)} IST`):'Never'
@@ -24,7 +24,8 @@ const routine=(x:Story)=>/trading window|newspaper publication|compliance certif
 const top=(x:Story)=>!routine(x)&&!['NSE','BSE','Companies'].includes(x.feed)
 
 export function NewsProvider({data,children}:{data:Data;children:ReactNode}){
-  const [symbol,inspect]=useState('')
+  const [{symbol,at},show]=useState({symbol:'',at:''})
+  const inspect=(symbol:string,at='')=>show({symbol,at})
   const dialog=useRef<HTMLDialogElement>(null)
   useEffect(()=>{if(symbol)dialog.current?.showModal()},[symbol])
   const [report,set]=useState(empty),[error,fail]=useState(''),[revision,retry]=useState(0)
@@ -55,8 +56,35 @@ export function NewsProvider({data,children}:{data:Data;children:ReactNode}){
     {symbol&&<dialog ref={dialog} onClose={()=>inspect('')} aria-label="Company news">
       <div className="dialog-head"><h2>{symbol} · News</h2>
         <button className="icon" aria-label="Close news" onClick={()=>dialog.current?.close()}><X size={18}/></button></div>
-      <div className="dialog-body"><CompanyNews symbol={symbol}/></div></dialog>}
+      <div className="dialog-body">{at?<PastNews key={symbol+at} symbol={symbol} at={at}/>:<CompanyNews symbol={symbol}/>}</div></dialog>}
   </News.Provider>
+}
+
+export function NewsHistory({symbol,at}:{symbol:string;at:string}){
+  const {inspect}=useNews()
+  return <button className="story-badge purple" type="button" onClick={()=>inspect(symbol,at)}>
+    <Newspaper size={12}/> {at.length===10?'Pre-open news':'News at save'}</button>
+}
+
+function PastNews({symbol,at}:{symbol:string;at:string}){
+  const [result,set]=useState<{score:Score;items:Story[];first:string|null;version:string}>()
+  const [error,fail]=useState('')
+  const cutoff=at.length===10?at+'T09:15:00+05:30':at
+  useEffect(()=>{
+    let active=true
+    api<NonNullable<typeof result>>('news-history?'+new URLSearchParams({symbol,at:cutoff}))
+      .then(r=>{if(active)set(r)}).catch(e=>{if(active)fail(e.message)})
+    return ()=>{active=false}
+  },[symbol,cutoff])
+  return <div className="company-news">
+    <b>Before {date(cutoff.slice(0,10),true)} · {cutoff.slice(11,19)} IST</b>
+    <p>Previous seven days. Both publication and first observation must precede the cutoff.
+      {at.length===10?' Daily fills use the session open because the execution minute is unknown.':''}</p>
+    {result?<><Evidence score={result.score} items={result.items}/>
+      <small>{result.version} · {result.first?'Retained observations begin '+time(result.first):'No archive coverage before this time'}</small>
+      {result.items.length?<Stories items={result.items} historical/>:<p>No recorded evidence for this company in the window. Coverage is unknown.</p>}
+    </>:<p>{error||'Loading archived headlines…'}</p>}
+  </div>
 }
 
 function risks(calendar:Calendar,symbol:string){
@@ -140,13 +168,14 @@ export function useNewsFilter(value:string){
   }
 }
 
-function Stories({items}:{items:Story[]}){
+function Stories({items,historical=false}:{items:Story[];historical?:boolean}){
   const {read,mark}=useNews()
   return <div className="stories">{items.map(x=><a key={x.id} target="_blank" href={x.url} rel="noreferrer"
-    className={read.has(x.id)?'seen':''} onClick={()=>mark([x.id])}>
+    className={historical||read.has(x.id)?'seen':''} onClick={()=>{if(!historical)mark([x.id])}}>
     <span><small><b className={official(x)?'purple':''}>{x.source}</b> · {time(x.published,x.dateOnly)}
       {!x.dateOnly&&x.published.slice(11,16)>='15:30'?' · After close':''}</small>
       {x.title}
+      {historical&&<small>First seen · {time(x.seen)}</small>}
       <small><b className={tone(x.points)}>{x.sentiment}</b> · {x.impact} impact · {x.category} · {x.reliability}
         {x.sentiment!=='Neutral'&&` · ${x.reason}`}</small>
       {x.symbols.length>0&&<small>{x.symbols.join(' · ')}</small>}</span>

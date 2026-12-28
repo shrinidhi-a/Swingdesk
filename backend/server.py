@@ -357,7 +357,10 @@ def daily_list(selected="", payload=None, publish=False):
                 frozen=frozen, review=shortlist.review(result, current, desk) if selected else {})
 
 
-def read_api(path, symbol=""):
+def read_api(path, symbol="", at=""):
+    if path == "/api/news-history":
+        check(symbol in m.UNIVERSE)
+        return news.history(symbol, at)
     if path == "/api/news":
         check(not symbol or symbol in m.UNIVERSE)
         archive = news.read()
@@ -495,7 +498,8 @@ class Handler(SimpleHTTPRequestHandler):
         if path.path == "/api/session":
             return self.reply({"mode": "local"})
         try:
-            self.reply(read_api(path.path, parse_qs(path.query).get("symbol", [""])[0]))
+            query = parse_qs(path.query)
+            self.reply(read_api(path.path, query.get("symbol", [""])[0], query.get("at", [""])[0]))
         except ValueError as exc:
             self.reply({"error": str(exc)}, 400)
         except LookupError:

@@ -3,7 +3,7 @@ import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} fro
 import {api,cash,date,num,replay,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
 import {Comparison} from './comparison'
-import {NewsSettings,NewsBadge} from './news'
+import {NewsSettings,NewsBadge,NewsHistory} from './news'
 
 export function Mode({paper,setPaper}:{paper:boolean;setPaper:(value:boolean)=>void}){
   return <div className="mode"><button className={!paper?'on':''} onClick={()=>setPaper(false)}>Actual</button>
@@ -172,7 +172,7 @@ export function Book({data,open,paper,go,journal}:Props&{journal:boolean}){
         {paper?'Log a simulated fill to practise.':'Log your broker fills manually to track results here.'}
         <button className="btn" onClick={()=>open({kind:'Log trade'})}><Plus size={16}/>Log trade</button></div>:
       <div className="scroll">{journal?<table><thead><tr>{['Date','Stock','Side','Shares','Price','Charges','Net P&L','Notes',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{fills.map(f=><tr key={f.id}><td>{date(f.day,true)}</td><td><b>{f.symbol}</b><NewsBadge symbol={f.symbol}/></td><td>{f.side}</td><td>{f.qty}</td>
+        <tbody>{fills.map(f=><tr key={f.id}><td>{date(f.day,true)}</td><td><b>{f.symbol}</b><NewsBadge symbol={f.symbol}/><NewsHistory symbol={f.symbol} at={f.day}/></td><td>{f.side}</td><td>{f.qty}</td>
           <td>{cash(f.price)}</td><td>{cash(f.fees)}</td><td className={tone(f.pnl||0)}>{f.pnl===null?'—':cash(f.pnl)}</td>
           <td className="wrap">{f.note||'—'}</td><td><button className="icon" title="Remove fill" onClick={()=>open({kind:'Remove fill',lot:f})}><Trash2 size={16}/></button></td></tr>)}</tbody></table>:
         <table><thead><tr>{['Stock','Bought','Shares','Entry','Close','Open P&L','Stop','Target',''].map(h=><th key={h}>{h}</th>)}</tr></thead>

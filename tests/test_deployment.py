@@ -10,7 +10,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet, InvalidToken
 from werkzeug.test import Client
 
-from backend import manage, market, production, server
+from backend import manage, market, news, production, server
 
 
 class IsolatedData(unittest.TestCase):
@@ -63,9 +63,9 @@ class AccessTests(IsolatedData):
 
     def test_no_anonymous_access(self):
         for name in ("desk", "research", "status", "strategies", "data-health", "portfolio", "watchlist",
-                     "journal", "alerts", "market", "stocks", "stock", "run", "automated", "shortlist"):
+                     "journal", "alerts", "market", "stocks", "stock", "run", "automated", "shortlist", "news", "news-history"):
             self.assertEqual(self.client.get("/api/"+name, base_url=self.site).status_code, 401)
-        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare", "refresh", "automated", "shortlist"):
+        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare", "refresh", "automated", "shortlist", "news"):
             self.assertEqual(self.post(name, {}).status_code, 401)
         self.assertEqual(self.client.get("/data/desk.json", base_url=self.site).status_code, 404)
 
@@ -128,6 +128,23 @@ class BackupTests(IsolatedData):
         self.assertEqual(server.state()["watch"], ["ITC"])
         self.assertTrue(next(manage.BACKUPS.glob("before-restore-*.sdb")).exists())
         self.assertEqual(set(manage.decode(archive, manage.KEY.read_bytes())), {"desk.json", "holidays.json"})
+
+    def test_news_restore_including_legacy_backup(self):
+        legacy = manage.backup().read_bytes()
+        row = dict(id="a"*24, symbols=["ITC"], title="ITC profit falls", feed="NSE", source="NSE",
+                   url="https://www.nseindia.com/test.pdf", published="2024-01-01T17:30:00+05:30",
+                   seen="2024-01-01T18:00:00.123456+05:30", dateOnly=False)
+        state = dict(items=[row], health={}, read=[row["id"]], cadence="Manual only")
+        news.save(state)
+        blob = manage.backup().read_bytes()
+        self.assertNotIn(row["title"].encode(), blob)
+        news.save(dict(items=[], health={}))
+        manage.restore(blob, manage.KEY.read_bytes())
+        news._read.cache_clear()
+        self.assertEqual(news.read(), state)
+        self.assertEqual(news.history("ITC", "2024-01-02T09:15:00+05:30")["score"]["value"], -40)
+        manage.restore(legacy, manage.KEY.read_bytes())
+        self.assertFalse(news.read()["items"])
 
     def test_wrong_key_and_corruption_leave_data_untouched(self):
         archive = manage.backup().read_bytes()
