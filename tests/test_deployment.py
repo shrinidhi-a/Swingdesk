@@ -63,9 +63,9 @@ class AccessTests(IsolatedData):
 
     def test_no_anonymous_access(self):
         for name in ("desk", "research", "status", "strategies", "data-health", "portfolio", "watchlist",
-                     "journal", "alerts", "market", "stocks", "stock", "run", "automated"):
+                     "journal", "alerts", "market", "stocks", "stock", "run", "automated", "shortlist"):
             self.assertEqual(self.client.get("/api/"+name, base_url=self.site).status_code, 401)
-        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare", "refresh", "automated"):
+        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare", "refresh", "automated", "shortlist"):
             self.assertEqual(self.post(name, {}).status_code, 401)
         self.assertEqual(self.client.get("/data/desk.json", base_url=self.site).status_code, 404)
 

@@ -18,6 +18,7 @@
 !backend/replay.py
 !backend/portfolio.py
 !backend/forward.py
+!backend/shortlist.py
 !backend/conditions.py
 !backend/scoring.py
 !backend/production.py

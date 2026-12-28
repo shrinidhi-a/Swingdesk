@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
-from . import conditions, portfolio, scoring, refresh, replay, forward
+from . import conditions, portfolio, scoring, refresh, replay, forward, shortlist
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -132,6 +132,7 @@ def perform_scan(mode="close"):
                 current = market_view()
                 if (m.DATA / forward.FILE).exists():
                     forward.process(current)
+                daily_list(publish=True)
     except Exception as exc:
         error = str(exc)
     finally:
@@ -184,6 +185,9 @@ def scheduler():
                 recovered = True
                 if (m.DATA / forward.FILE).exists():
                     forward.process(market_view())
+                snapshot = m.snapshot()
+                if snapshot.get("quotes") and snapshot["date"] >= m.expected_close(clock):
+                    daily_list(publish=True)
             if desk["auto"]:
                 if calendar_hour != hour:
                     calendar_hour = hour
@@ -309,7 +313,46 @@ def data_health():
                 **activity, **status)
 
 
+def daily_list(selected="", payload=None, publish=False):
+    with lock:
+        archive = shortlist.read()
+        desk = state()
+        current = market_view()
+        config = archive["config"]
+        if payload is not None:
+            check(payload.get("rev") == archive["rev"] and payload.get("deskRev") == desk["rev"]
+                  and payload.get("marketRev") == current.id, "Data changed. Refresh the shortlist and try again.")
+            config = shortlist.settings(payload.get("config"))
+            if config["strategy"] == "earnings":
+                check(portfolio.sources()[1], "Post-earnings requires dated releases.")
+        if selected:
+            result = next((item for item in archive["lists"] if item["id"] == selected), None)
+            check(result, "Unknown saved shortlist.")
+        else:
+            result = shortlist.build(current, config, desk, ledger(desk["fills"])[0], m.now())
+        if publish or payload is not None:
+            clock = m.now()
+            if result["eligible"] and clock.isoformat() >= forward.opening(result["due"]):
+                result = shortlist.build(current, config, desk, ledger(desk["fills"])[0], clock)
+            shortlist.save(archive, config, result, clock)
+            if publish:
+                return
+            status["rev"] += 1
+        history = [dict(id=item["id"], day=item["day"], saved=item["saved"],
+                        strategy=item["config"]["strategy"], count=len(item["plans"]))
+                   for item in reversed(archive["lists"])]
+        # After the open, only display a list actually committed before the session.
+        frozen = None
+        if not result["eligible"] and result.get("due") == m.now().date().isoformat():
+            frozen = next((item for item in reversed(archive["lists"])
+                           if item["id"] == archive.get("latest") and item["due"] == result["due"]), None)
+    return dict(rev=archive["rev"], config=config, result=result, history=history,
+                frozen=frozen, review=shortlist.review(result, current, desk) if selected else {})
+
+
 def read_api(path, symbol=""):
+    if path == "/api/shortlist":
+        return daily_list(symbol)
     if path == "/api/automated":
         return forward.report(forward.read(), symbol)
     if path == "/api/strategies":
@@ -320,6 +363,7 @@ def read_api(path, symbol=""):
         clock = m.now()
         current = market_view()
         return dict(status, today=clock.date().isoformat(), expected=current.expected,
+                    afterOpen=(clock.hour, clock.minute) >= (9, 15),
                     marketRev=current.id, deskRev=state()["rev"], researchRev=refresh.research.revision,
                     researching=refresh.research.busy)
     if path == "/api/data-health":
@@ -362,6 +406,8 @@ def read_api(path, symbol=""):
 
 def write_api(path, p):
     check(isinstance(p, dict))
+    if path == "/api/shortlist":
+        return daily_list(payload=p)
     if path == "/api/automated":
         result = forward.change(p, market_view())
         with lock:

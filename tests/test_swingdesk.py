@@ -117,7 +117,7 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(set(data), {"desk", "market", "status", "symbols", "companies", "today",
                                          "expected", "real", "paper", "recorded", "simulated"})
             self.assertEqual(set(server.read_api("/api/status")), {"running", "error", "rev", "today", "expected",
-                             "marketRev", "deskRev", "researchRev", "researching"})
+                     "marketRev", "deskRev", "researchRev", "researching", "afterOpen"})
 
     def test_incomplete_feed_keeps_snapshot(self):
         clock = dt.datetime(2026,12,29,17,tzinfo=m.IST)

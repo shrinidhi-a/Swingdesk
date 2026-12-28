@@ -31,7 +31,7 @@ export type Desk = {
   rev:number; capital:number; risk:number; allocation:number; auto:boolean; read:string[]; watch:string[]
 }
 export type Status = {running:boolean; rev:number; error:string; today:string; backupError?:boolean; expected:string;
-  marketRev:string;deskRev:number;researchRev:number;researching:boolean;backupAt?:string}
+  marketRev:string;deskRev:number;researchRev:number;researching:boolean;afterOpen:boolean;backupAt?:string}
 export type Data = {desk:Desk; market:Market; today:string; expected:string; symbols:string[];
   companies:Record<string,Company>;
   real:Fill[]; paper:Fill[]; recorded:Fill[]; simulated:Fill[]; status:Status}

@@ -30,7 +30,7 @@ function Tag({s}:{s:Stock}){
   } as const)[s.setup as Stock['setup']]
   return <span className={'tag '+cls}><Icon size={14}/>{s.setup}</span>
 }
-function BookmarkButton({s,data,save}:{s:Company;data:Data;save:Save}){
+export function BookmarkButton({s,data,save}:{s:Company;data:Data;save:Save}){
   const saved=data.desk.watch.includes(s.symbol)
   const title=saved?'Remove from watchlist':'Add to watchlist'
   return <button className={'icon '+(saved?'purple':'')} title={title} aria-label={title+' '+s.symbol}
@@ -136,7 +136,7 @@ export function Research({symbol='',revision}:{symbol?:string;revision:number}){
   </div>
 }
 
-export function Detail({data,open,save,paper,s:summary}:{s:Stock}&Props){
+export function Detail({data,open,save,paper,s:summary,shortlist}:{s:Stock;shortlist?:boolean}&Props){
   const [detail,setDetail]=useState<{stock:Complete;history:Bar[];marketRev:string}>()
   const [failed,setFailed]=useState(false)
   useEffect(()=>{
@@ -156,6 +156,7 @@ export function Detail({data,open,save,paper,s:summary}:{s:Stock}&Props){
     <PriceChart series={{[s.symbol]:history}} stock/>
     <div className="section-head"><h2>Risk score</h2><Risk s={s}/></div>
     <p>The 14-session average true range is <b>{num(s.atrPct)}% of the closing price</b>. The score ranks that percentage across {data.market.stocks.length} stocks at this close, from 0 (least volatile) to 100 (most volatile). It does not predict the chance of a loss.</p>
+    {shortlist?<p>These are the latest screener readings. See the shortlist for the selected strategy, entry limit and position size.</p>:<>
     <div className="section-head"><h2>Next session</h2><Tag s={s}/></div>
     {s.eligible?<><div className="tiles">
       <div>Entry trigger<b>{cash(s.entry)}</b></div><div>Stop loss<b className="negative">{cash(s.stop)}</b></div>
@@ -164,7 +165,7 @@ export function Detail({data,open,save,paper,s:summary}:{s:Stock}&Props){
     <p>Trigger 0.1% above the session high. Risk per share is the larger of 1% of entry or 1.25 × the 14-day average true range. Verify tick sizes, price gaps and news with your broker.</p>
     {data.desk.capital?<p><b>{paper?'Paper':'Actual'} size limit: {size} shares</b> · {cash(size*s.entry)} exposure · {cash(size*(s.entry-s.stop))} planned risk before fees and gaps.</p>:
       <button className="link" onClick={()=>open({kind:'Settings'})}>Set capital and risk to calculate position size <ChevronRight size={15}/></button>}</>:
-      <p>Outside the setup rules for this close. No entry, stop or target proposed.</p>}
+      <p>Outside the setup rules for this close. No entry, stop or target proposed.</p>}</>}
     <div className="section-head"><h2>Score breakdown</h2><b className="purple">{s.score} / 100</b></div>
     <div className="tiles"><div>20 DMA<b>{num(s.sma20)}</b></div><div>50 DMA<b>{num(s.sma50)}</b></div><div>RSI (14)<b>{s.rsi}</b></div><div>Volume<b>{s.vol}×</b></div></div>
     <div className="checks">{s.checks.map(([label,v,ok])=><div key={label} className="flex">
