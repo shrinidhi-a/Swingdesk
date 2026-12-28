@@ -186,9 +186,9 @@ class RefreshTests(unittest.TestCase):
         research = refresh.Research()
         with patch.object(refresh,"releases",return_value={self.symbol:"published"}), \
                 patch.object(m,"fundamentals",return_value={"ROE":"4%"}) as ratios, \
-                patch.object(m,"news",return_value=[]) as news:
+                patch.object(refresh.news,"refresh",return_value={}) as news:
             result = research.run("research",[self.symbol,self.symbol,"UNKNOWN"])
             self.assertEqual(result["ratiosReady"],1)
-            self.assertEqual(news.call_count,2)
+            news.assert_called_once_with([self.symbol],single=False)
             ratios.assert_called_once_with(self.symbol,self.clock.date(),"published")
             self.assertFalse((m.DATA/"fundamentals.json").exists())

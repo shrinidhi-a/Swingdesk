@@ -6,7 +6,7 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from . import market as m
+from . import market as m, news
 
 
 def latest_slot(clock, times):
@@ -60,9 +60,9 @@ def research_slot(clock):
         if clock.weekday() == 6 or clock.hour >= 10:
             return "reference", clock.strftime("%G%V")
     elif m.trading_day(clock.date()):
-        slot = latest_slot(clock, (480, 540, 1050))
+        slot = latest_slot(clock, news.SLOTS)
         if slot:
-            return "research", f"{clock.date()}:{slot}"
+            return ("research" if slot in (450, 550, 1050) else "news"), f"{clock.date()}:{slot}"
     return None, None
 
 
@@ -140,8 +140,14 @@ class Research:
     def read(self, symbol):
         clock = m.now()
         stamp = self.stamps.get(symbol, "")
+        checked = news.read()["health"].get("Stock:"+symbol, {}).get("at", "")
+        if symbol and checked < (clock-dt.timedelta(hours=1)).isoformat():
+            self.start("company", [symbol])
+        rows = news.recent(symbol)
+        if not symbol:
+            rows = [r for r in rows if r["feed"] not in news.EXCHANGE]
         return dict(items=m.fundamentals(symbol, clock.date(), stamp) if symbol else {},
-                    published=stamp, news=m.news(symbol, clock.strftime("%Y%m%d%H")))
+                    published=stamp, news=[dict(r, date=r["published"]) for r in rows[:8]])
 
     def run(self, task, tracked, manual=False):
         clock = m.now()
@@ -162,13 +168,8 @@ class Research:
             with ThreadPoolExecutor(2) as pool:
                 items = pool.map(lambda s: m.fundamentals(s, clock.date(), self.stamps.get(s, "")), names)
                 result["ratiosReady"] = sum(bool(item) for item in items)
-        if task in ("research", "news"):
-            if manual:
-                m.news.cache_clear()
-            result["news"] = len(names)+1
-            with ThreadPoolExecutor(2) as pool:
-                items = pool.map(lambda s: m.news(s, clock.strftime("%Y%m%d%H")), ["", *names])
-                result["newsReady"] = sum(bool(item) for item in items)
+        if task in ("research", "news", "company"):
+            result.update(news.refresh(names, single=task == "company"))
         return result
 
     def start(self, task, tracked, manual=False):

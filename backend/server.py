@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
-from . import conditions, portfolio, scoring, refresh, replay, forward, shortlist
+from . import conditions, portfolio, scoring, refresh, replay, forward, shortlist, news
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -168,7 +168,14 @@ def tracked(desk):
     names = set(desk["watch"])
     for paper in (False, True):
         names.update(lot["symbol"] for lot in ledger(desk["fills"], paper)[0])
+    names.update(latest_symbols())
     return names
+
+
+def latest_symbols():
+    archive = shortlist.read()
+    return next(([p["symbol"] for p in item["plans"]] for item in reversed(archive["lists"])
+                 if item["id"] == archive.get("latest")), [])
 
 
 def scheduler():
@@ -351,6 +358,11 @@ def daily_list(selected="", payload=None, publish=False):
 
 
 def read_api(path, symbol=""):
+    if path == "/api/news":
+        check(not symbol or symbol in m.UNIVERSE)
+        archive = news.read()
+        return dict(items=news.recent(symbol), health=archive["health"], updated=archive.get("updated"),
+                    shortlist=latest_symbols(), now=m.now().isoformat())
     if path == "/api/shortlist":
         return daily_list(symbol)
     if path == "/api/automated":

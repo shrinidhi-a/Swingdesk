@@ -14,7 +14,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -534,18 +533,6 @@ def fundamentals(symbol, day, release=""):
         return items
     except Exception:
         return {}
-
-
-@lru_cache(maxsize=600)
-def news(symbol, hour):
-    query = (UNIVERSE[symbol][0].removesuffix(" Ltd.") + " stock" if symbol else "Nifty NSE") + " when:7d"
-    try:
-        xml = ET.fromstring(fetch("https://news.google.com/rss/search?" + urllib.parse.urlencode(
-            dict(q=query, hl="en-IN", gl="IN", ceid="IN:en"))))
-        return [dict(title=i.findtext("title"), url=i.findtext("link"), date=i.findtext("pubDate"))
-                for i in xml.findall("./channel/item") if (i.findtext("link") or "").startswith("https://")][:5]
-    except Exception:
-        return []
 
 
 if __name__ == "__main__":

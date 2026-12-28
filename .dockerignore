@@ -15,6 +15,7 @@
 !backend/server.py
 !backend/market.py
 !backend/refresh.py
+!backend/news.py
 !backend/replay.py
 !backend/portfolio.py
 !backend/exits.py

@@ -1,0 +1,64 @@
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from backend import market as m, news, refresh, server
+
+
+def rss(title="Infosys wins contract", date="28-Dec-2026 16:30:00", link="https://news.google.com/articles/test"):
+    return (f"<rss><channel><item><title>{title}</title><link>{link}</link><pubDate>{date}</pubDate>"
+            "<description>Infosys Limited wins contract</description></item></channel></rss>").encode()
+
+
+class NewsTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(m, "DATA", root))
+        self.clock = dt.datetime(2026, 12, 28, 17, tzinfo=m.IST)
+        self.now = self.enterContext(patch.object(m, "now", return_value=self.clock))
+        self.feed = self.enterContext(patch.object(news, "fetch_feed", return_value=rss()))
+
+    def test_archive_dedup_restart_stale_and_outage(self):
+        news.refresh(["INFY"], single=True)
+        news.refresh(["INFY"], single=True)
+        news._read.cache_clear()
+        row, = news.recent("INFY")
+        self.assertEqual(row["seen"], self.clock.isoformat())
+        self.assertEqual(row["symbols"], ["INFY"])
+        news.validate(news.read())
+        for raw, status in [(b"<rss><channel/></rss>", "Empty"), (rss(date="01-Jan-2024 16:00:00"), "Stale"),
+                            (b"<broken>", "Unavailable")]:
+            self.feed.return_value = raw
+            news.refresh(["INFY"], single=True)
+            self.assertEqual(news.read()["health"]["Stock:INFY"]["status"], status)
+            self.assertEqual(server.read_api("/api/news", "INFY")["items"], [row])
+        self.now.return_value += dt.timedelta(days=8)
+        self.assertEqual(news.recent(), [])
+
+    def test_matching_timestamp_and_bad_links(self):
+        for link in ["http://news.google.com", "https://evilnews.google.com/x", "javascript:alert(1)"]:
+            self.assertFalse(news.parse("Companies", rss(link=link), self.clock)[0])
+        self.assertFalse(news.parse("Companies", rss("InfosysXYZ today"), self.clock)[0][0]["symbols"])
+        self.assertEqual(news.timestamp("Mon, 28 Dec 2026 11:00:00 GMT").hour, 16)
+        self.assertEqual(news.timestamp("24 Dec, 2026 +0530").day, 24)
+        raw = rss("Infosys Limited", link="https://nsearchives.nseindia.in/test.pdf")
+        row, = news.parse("NSE", raw, self.clock)[0]
+        self.assertEqual(row["symbols"], ["INFY"])
+        self.assertEqual(len(list(news.unique([row, dict(row, url="other")]))), 1)
+        with self.assertRaises(ValueError):
+            news.parse("NSE", rss(date="28-Dec-2026 18:00:00"), self.clock)
+
+    def test_slots(self):
+        with patch.object(m, "trading_day", return_value=True):
+            for slot in news.SLOTS:
+                h, minute = divmod(slot, 60)
+                self.assertEqual(refresh.research_slot(self.clock.replace(hour=h, minute=minute))[1],
+                                 f"2026-12-28:{slot}")
+
+    def test_exchange_and_listed_company_have_distinct_keys(self):
+        self.feed.return_value = rss("Infosys Ltd (500209)", link="https://www.bseindia.com/report.pdf")
+        name, rows, status = news.collect("BSE")
+        self.assertEqual((name, status, rows[0]["symbols"]), ("BSE", "Ready", ["INFY"]))
+        self.assertFalse(news.collect("Stock:BSE")[1])

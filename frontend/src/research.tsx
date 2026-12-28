@@ -118,7 +118,7 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
 }
 
 export function Research({symbol='',revision}:{symbol?:string;revision:number}){
-  const [result,set]=useState<{items:Record<string,string>;news:{url:string;title:string;date:string}[]}>()
+  const [result,set]=useState<{items:Record<string,string>;news:{url:string;title:string;date:string;source:string;dateOnly:boolean}[]}>()
   useEffect(()=>{
     let active=true
     api<NonNullable<typeof result>>('research?symbol='+encodeURIComponent(symbol))
@@ -130,9 +130,9 @@ export function Research({symbol='',revision}:{symbol?:string;revision:number}){
       <a className="link" target="_blank" rel="noreferrer" href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`}>Screener.in <ExternalLink size={14}/></a></div>
       {result&&Object.keys(result.items).length?<div className="tiles">{Object.entries(result.items).map(([k,v])=>
         <div key={k}>{k}<b>{v}</b></div>)}</div>:<p>{result?'Ratios unavailable. Use the source link to check the latest filings.':'Fetching ratios…'}</p>}</>}
-    <div className="section-head"><h2>{symbol?'Company news':'Market news'}</h2><small>Google News</small></div>
+    <div className="section-head"><h2>{symbol?'Company news':'Market news'}</h2><small>Last 7 days</small></div>
     {!result?<p>Fetching headlines…</p>:result.news.length?result.news.map(n=><a key={n.url} href={n.url} rel="noreferrer" target="_blank">
-      <span>{n.title}<small>{n.date.slice(5,16)}</small></span><ArrowUpRight size={16}/></a>):<p>No recent headlines available.</p>}
+      <span>{n.title}<small>{n.source} · {n.date.slice(0,10)} {!n.dateOnly&&n.date.slice(11,16)+' IST'}</small></span><ArrowUpRight size={16}/></a>):<p>No cached headlines. Refresh News in Settings.</p>}
   </div>
 }
 
