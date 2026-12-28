@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,3 +76,24 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(server.read_api("/api/news")["read"], [row["id"]])
         with self.assertRaises(ValueError):
             news.configure(dict(disabled=["unknown"], cadence="Manual only"))
+
+    def test_meeting_revisions_ex_dates_and_stale_retention(self):
+        row = dict(bm_symbol="INFY", bm_date="29-Dec-2026", bm_purpose="Financial Results")
+        changed = dict(row, oriiginalMeetingDate=row["bm_date"], proposedMeetingDate="30-Dec-2026")
+        meetings = [row, changed, dict(changed, bm_purpose="Board Meeting")]
+        action = dict(symbol="ITC", exDate="31-Dec-2026", subject="Stock split")
+        with patch.object(m, "fetch", side_effect=lambda u: json.dumps(meetings if "board" in u else [action])):
+            news.refresh([])
+        with patch.object(m, "fetch", side_effect=OSError):
+            news.refresh([])
+        c = news.upcoming(self.clock)
+        self.assertEqual([(x["kind"], x["day"]) for x in c["events"]],
+                         [("Results", "2026-12-30"), ("Ex-date", "2026-12-31")])
+        self.assertEqual(set(c["problems"]), news.CALENDAR.keys())
+        with patch.object(m, "fetch", return_value="[]"):
+            news.refresh([])
+        self.assertFalse(news.upcoming(self.clock)["events"])
+
+    def test_event_horizon_counts_sessions(self):
+        with patch.object(m, "trading_day", side_effect=lambda d:d.weekday()<5 and d.day!=1):
+            self.assertEqual(news.horizon("2026-12-28", 5), "2027-01-04")

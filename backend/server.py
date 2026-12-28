@@ -361,8 +361,13 @@ def read_api(path, symbol=""):
     if path == "/api/news":
         check(not symbol or symbol in m.UNIVERSE)
         archive = news.read()
+        clock = m.now()
+        start = clock.date().isoformat()
+        if (clock.hour, clock.minute) >= (9, 15):
+            start = forward.next_day(start)
         return dict(items=news.recent(symbol), health=archive["health"], updated=archive.get("updated"),
-                    shortlist=latest_symbols(), now=m.now().isoformat(), sources=news.SOURCES,
+                    shortlist=latest_symbols(), now=clock.isoformat(), sources=news.SOURCES,
+                    calendar=news.upcoming(clock, start),
                     read=archive.get("read", []), disabled=archive.get("disabled", []),
                     cadence=archive.get("cadence", "All windows"))
     if path == "/api/shortlist":

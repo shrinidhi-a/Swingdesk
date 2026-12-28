@@ -6,9 +6,12 @@ import type {Props} from './research'
 type Story={id:string;title:string;url:string;source:string;feed:string;symbols:string[];
   published:string;seen:string;dateOnly:boolean}
 type Health={status:string;count:number;at:string;success:string|null}
+type EventItem={symbol:string;day:string;kind:string;title:string;url:string}
+type Calendar={events:EventItem[];start:string;end:string;problems:string[]}
 type Report={items:Story[];health:Record<string,Health>;shortlist:string[];updated:string|null;
-  now:string;read:string[];sources:string[];disabled:string[];cadence:string}
-const empty:Report={items:[],health:{},shortlist:[],updated:null,now:'',read:[],sources:[],disabled:[],cadence:''}
+  now:string;read:string[];sources:string[];disabled:string[];cadence:string;calendar:Calendar}
+const empty:Report={items:[],health:{},shortlist:[],updated:null,now:'',read:[],sources:[],disabled:[],cadence:'',
+  calendar:{events:[],start:'',end:'',problems:['Calendar']}}
 const News=createContext({report:empty,read:new Set<string>(),bySymbol:new Map<string,Story[]>(),error:'',
   mark:(_ids:string[])=>{},reload:()=>{}})
 export const useNews=()=>useContext(News)
@@ -26,7 +29,7 @@ export function NewsProvider({data,children}:{data:Data;children:ReactNode}){
     api<Report>('news').then(r=>{if(active){set(r);fail('')}})
       .catch(()=>{if(active)fail('News unavailable. Previously loaded headlines may be stale.')})
     return ()=>{active=false}
-  },[revision,data.status.researchRev,data.status.marketRev,data.status.rev])
+  },[revision,data.status.researchRev,data.status.marketRev,data.status.rev,data.status.today,data.status.afterOpen])
   const read=useMemo(()=>new Set(report.read),[report.read])
   const bySymbol=useMemo(()=>{
     const map=new Map<string,Story[]>()
@@ -103,17 +106,21 @@ export function NewsPage({data}:Props){
   const [tab,choose]=useState('Top stories'),[query,search]=useState(''),[sector,select]=useState('')
   const [source,filter]=useState(''),[age,limit]=useState(7),[unread,toggle]=useState(false)
   const [count,more]=useState(30),[message,say]=useState('')
+  const [eventKind,kind]=useState('')
   const holdings=new Set(data.real.map(l=>l.symbol))
   const tabs:Record<string,(x:Story)=>boolean>={
     'Top stories':top,'All news':()=>true,'My holdings':x=>x.symbols.some(s=>holdings.has(s)),
     Watchlist:x=>x.symbols.some(s=>data.desk.watch.includes(s)),Shortlist:x=>x.symbols.some(s=>r.shortlist.includes(s)),
-    Announcements:official,Sectors:x=>!!x.symbols.length,Global:x=>x.feed==='Global'
+    Announcements:official,Sectors:x=>!!x.symbols.length,Global:x=>x.feed==='Global','Upcoming events':()=>false
   }
   const q=query.toLowerCase().trim()
   const items=r.items.filter(x=>tabs[tab](x)&&(!unread||!read.has(x.id))&&
     (!source||x.source===source)&&(!sector||x.symbols.some(s=>data.companies[s]?.sector===sector))&&
     Date.parse(r.now)-Date.parse(x.published)<=age*86400000&&(!q||[x.title,...x.symbols,...x.symbols.map(s=>data.companies[s]?.name)].join(' ').toLowerCase().includes(q)))
   const busy=data.status.researching
+  const calendar=r.calendar,events=calendar.events.filter(x=>(!eventKind||x.kind===eventKind)&&
+    (!sector||data.companies[x.symbol]?.sector===sector)&&[x.title,x.symbol,data.companies[x.symbol]?.name].join(' ').toLowerCase().includes(q))
+  const upcoming=tab==='Upcoming events'
   return <><section className="card bulletin">
     <div className="section-head"><div><h2>Market news</h2><small>Last check · {time(r.updated)}</small></div>
       <button className="btn primary" disabled={busy} onClick={async()=>{
@@ -131,15 +138,27 @@ export function NewsPage({data}:Props){
       <label className="inline-search"><Search size={15}/><input placeholder="Headline or company" value={query} onChange={e=>search(e.target.value)}/></label>
       <select aria-label="News sector" value={sector} onChange={e=>select(e.target.value)}><option value="">All sectors</option>
         {[...new Set(Object.values(data.companies).map(s=>s.sector))].sort().map(k=><option key={k}>{k}</option>)}</select>
+      {upcoming?<select aria-label="Event type" value={eventKind} onChange={e=>kind(e.target.value)}><option value="">All events</option>
+        {['Results','Board meeting','Ex-date'].map(k=><option key={k}>{k}</option>)}</select>:<>
       <select aria-label="Publisher" value={source} onChange={e=>filter(e.target.value)}><option value="">All publishers</option>
         {[...new Set(r.items.map(x=>x.source))].sort().map(k=><option key={k}>{k}</option>)}</select>
       <select aria-label="News period" value={age} onChange={e=>limit(+e.target.value)}>{[1,3,7].map(k=><option key={k} value={k}>{k===1?'24 hours':k+' days'}</option>)}</select>
-      <label className="toggle"><input type="checkbox" checked={unread} onChange={e=>toggle(e.target.checked)}/>Unread</label>
+      <label className="toggle"><input type="checkbox" checked={unread} onChange={e=>toggle(e.target.checked)}/>Unread</label></>}
     </div>
+    {upcoming?<>
+      <p>NSE · Next 60 days. Results indicate a scheduled board discussion. Dates may change. Verify the filing before trading.</p>
+      {!!calendar.problems.length&&<p className="amber">Stale or unavailable: {calendar.problems.join(', ')}. Cached dates may be incomplete.</p>}
+      {!!calendar.start&&<b>Next seven sessions · {date(calendar.start)} – {date(calendar.end)}</b>}
+      <div className="stories">{events.map(x=><a key={x.symbol+x.day+x.title} href={x.url} target="_blank" rel="noreferrer">
+        <span><small className={x.day<=calendar.end?'amber':'purple'}>{date(x.day,true)} · {x.symbol} · {x.kind}
+          {x.day>=calendar.start&&x.day<=calendar.end?' · Within holding window':''}</small>{x.title}</span><ArrowUpRight size={16}/></a>)}</div>
+      {!events.length&&<p>No matching dates in current coverage.</p>}
+    </>:<>
     <div className="flex spread"><small>{items.length} stories · IST</small>
       <button className="link" disabled={!items.some(x=>!read.has(x.id))} onClick={()=>mark(items.map(x=>x.id))}><Check size={15}/>Mark filtered read</button></div>
     <Stories items={items.slice(0,count)}/>
     {!items.length&&<div className="empty">{r.now?'No matching headlines. Try another view or check source status.':error||'Loading news…'}</div>}
     {items.length>count&&<button className="link more" onClick={()=>more(count+30)}>Show more · {count} of {items.length}</button>}
+    </>}
   </section></>
 }

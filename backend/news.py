@@ -29,7 +29,8 @@ FEEDS = {
 OFFICIAL = {"NSE", "BSE", "RBI", "SEBI"}
 EXCHANGE = {"NSE", "BSE"}
 SLOTS = (450, 525, 550, 960, 1050, 1200, 1320)
-SOURCES = [*FEEDS, "Markets", "Global", "Companies"]
+CALENDAR = {"NSE meetings": "corporate-board-meetings", "NSE actions": "corporates-corporateActions"}
+SOURCES = [*FEEDS, "Markets", "Global", "Companies", *CALENDAR]
 
 
 def clean(value):
@@ -148,6 +149,11 @@ def validate(state):
         if (not valid_link(row["url"], row["feed"]) or row["published"] > row["seen"]
                 or not re.fullmatch("[0-9a-f]{24}", row["id"])):
             raise ValueError("Invalid news record.")
+    for rows in state.get("calendar", {}).values():
+        for row in rows:
+            dt.date.fromisoformat(row["day"])
+            if not valid_link(row["url"], "NSE"):
+                raise ValueError("Invalid calendar link.")
 
 
 def save(state):
@@ -160,8 +166,83 @@ def save(state):
             Path(file.name).unlink(missing_ok=True)
 
 
+def event_day(text):
+    return dt.datetime.strptime(text, "%d-%b-%Y").date().isoformat()
+
+
+def calendar(name, clock):
+    """A successful range response supersedes that source's prior snapshot."""
+    end = clock.date()+dt.timedelta(days=60)
+    query = url.urlencode(dict(index="equities", from_date=clock.strftime("%d-%m-%Y"), to_date=end.strftime("%d-%m-%Y")))
+    raw = json.loads(m.fetch(f"https://www.nseindia.com/api/{CALENDAR[name]}?{query}"))
+    if not isinstance(raw, list):
+        raise ValueError("Invalid calendar.")
+    meetings = name == "NSE meetings"
+    fallback = "https://www.nseindia.com/companies-listing/corporate-filings-"+("board-meetings" if meetings else "actions")
+    records = {}
+    removed = set()
+    for item in raw:
+        symbol = item["bm_symbol" if meetings else "symbol"]
+        if symbol not in m.UNIVERSE:
+            continue
+        if meetings:
+            day = event_day(item.get("proposedMeetingDate") or item["bm_date"])
+            old = item.get("oriiginalMeetingDate") or item.get("originalMeetingDate")
+            if old and old != "-" and event_day(old) != day:
+                removed.add((symbol, event_day(old), "meeting"))
+            title = clean(item.get("bm_purpose"))+" · "+clean(item.get("bm_desc"))
+            kind = "Results" if re.search(r"\b(?:financial|quarterly|annual|audited|unaudited) results?\b", title, re.I) else "Board meeting"
+            key = symbol, day, "meeting"
+            if re.search(r"\b(cancelled|canceled|cancellation|postponed indefinitely)\b", title, re.I):
+                removed.add(key)
+                continue
+            link = item.get("attachment") or ""
+            if key in records and records[key]["kind"] == "Results" and kind != "Results":
+                continue
+        else:
+            day = event_day(item["exDate"])
+            title = clean(item["subject"])
+            kind, link = "Ex-date", ""
+            key = symbol, day, title
+        if day < clock.date().isoformat() or day > end.isoformat():
+            continue
+        records[key] = dict(symbol=symbol, day=day, kind=kind, title=title[:280],
+                            url=link if valid_link(link, "NSE") else fallback)
+    return [v for k, v in records.items() if k not in removed]
+
+
+def horizon(start, sessions=7):
+    day = dt.date.fromisoformat(start)
+    while True:
+        if m.trading_day(day):
+            sessions -= 1
+            if sessions <= 0:
+                return day.isoformat()
+        day += dt.timedelta(days=1)
+
+
+def upcoming(clock, start=None, sessions=7):
+    state = read()
+    today = clock.date().isoformat()
+    start = start or today
+    last = horizon(start, sessions)
+    problems = []
+    events = []
+    for name in CALENDAR:
+        check = state["health"].get(name, {})
+        if (name in state.get("disabled", []) or check.get("status") not in ("Empty", "Ready")
+                or (check.get("success") or "") < (clock-dt.timedelta(hours=24)).isoformat()):
+            problems.append(name)
+        events.extend(x for x in state.get("calendar", {}).get(name, []) if x["day"] >= today)
+    return dict(events=sorted(events, key=lambda x: (x["day"], x["symbol"])),
+                problems=problems, start=start, end=last)
+
+
 def collect(name):
     try:
+        if name in CALENDAR:
+            rows = calendar(name, m.now())
+            return name, rows, "Ready" if rows else "Empty"
         raw = fetch_feed(name)
         clock = m.now()
         company = name.startswith("Stock:")
@@ -192,16 +273,22 @@ def refresh(names, single=False):
         cutoff = (clock-dt.timedelta(days=365)).isoformat()
         items = {x["id"]: x for x in state["items"] if x["published"] >= cutoff}
         health = state["health"].copy()
+        events = state.get("calendar", {}).copy()
         ready = 0
         for name, rows, status in results:
             ok = status in ("Ready", "Empty")
             ready += ok
             health[name] = dict(status=status, count=len(rows), at=at,
                                 success=at if ok else health.get(name, {}).get("success"))
+            if name in CALENDAR:
+                if ok:
+                    events[name] = rows
+                continue
             for row in rows:
                 items.setdefault(row["id"], dict(row, seen=at))
         ordered = sorted(items.values(), key=lambda x: x["published"], reverse=True)
-        save(dict(state, items=ordered[:30000], health=health, updated=at if not single else state.get("updated")))
+        save(dict(state, items=ordered[:30000], health=health, calendar=events,
+                  updated=at if not single else state.get("updated")))
     return dict(newsReady=ready, news=len(feeds))
 
 
