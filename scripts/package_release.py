@@ -13,6 +13,7 @@ SOURCES = [
     "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py",
     "backend/portfolio.py", "tests/test_portfolio.py", "frontend/src/comparison.tsx", "docs/BACKTEST.md",
     "backend/conditions.py", "tests/test_conditions.py", "frontend/src/conditions.tsx",
+    "backend/scoring.py", "tests/test_scoring.py", "frontend/src/scoring.tsx", "docs/SCORING.md",
     "tests/test_swingdesk.py", "tests/test_deployment.py",
     "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json",
     "frontend/index.html", "frontend/public/mark.svg", "frontend/src/charts.tsx",

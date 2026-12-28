@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
-from . import conditions, portfolio
+from . import conditions, portfolio, scoring
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -220,12 +220,25 @@ def dashboard():
         expected = m.expected_close(clock)
         market = m.overview(info) if info else None
         if market:
+            closing = conditions.closing_history(info, info["quotes"].keys() - m.INDICES.keys())
+            market["ranking"] = dict(version=scoring.VERSION, weights=scoring.WEIGHTS)
             try:
                 members, _ = portfolio.sources()
-                market["condition"] = conditions.current(info, expected, members.get("Nifty 500", {}))
+                broad = members.get("Nifty 500", {})
+                market["condition"] = conditions.current(info, expected, broad, closing)
             except ValueError:
                 # A malformed optional research input must not block access to the journal.
                 market["condition"] = None
+            try:
+                index, history = closing
+                if market["condition"] and len(index) >= 51:
+                    group = broad.get(market["condition"]["membership"], []) if broad else m.GROUPS["Nifty 500"]
+                    session = scoring.Session(index, history, group, market["condition"], scoring.filings())
+                    for stock in market["stocks"]:
+                        symbol = stock["symbol"]
+                        stock["broad"] = scoring.describe(session, symbol, history.get(symbol, []))
+            except ValueError as exc:
+                market["ranking"]["error"] = str(exc)
         return dict(desk=desk, real=real, recorded=recorded, paper=paper, simulated=simulated,
                     market=market, status=status.copy(),
                     symbols=sorted(m.UNIVERSE), today=clock.date().isoformat(),

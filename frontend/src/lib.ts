@@ -1,6 +1,7 @@
 export type Bar = [string, number, number, number, number, number]
 export type Company = {symbol:string; name:string; sector:string; size:number}
 export type Stock = Company & {
+  broad?:{total:number;coverage:number;missing:string[];points:Record<string,number>;evidence:Record<string,string>}|null
   rows:Bar[]; price:number; change:number; score:number; riskScore:number|null; atrPct:number;
   setup:'Breakout'|'Pullback'|'Near breakout'|'Momentum'|'Weak trend'; eligible:boolean; sma20:number; sma50:number; vol:number; relative:number; rsi:number;
   checks:[string,number,boolean][]; entry:number; stop:number; target:number
@@ -15,7 +16,8 @@ export type Reading={
 export type Condition=Reading & {version:string;expected:string;limits:{
   weak:number;strong:number;lowVix:number;highVix:number;votes:number;coverage:number;window:number
 }}
-export type Market = {date:string; scanned:string; failed:string[]; indices:Record<string,Bar[]>; stocks:Stock[];condition:Condition|null}
+export type Market = {date:string; scanned:string; failed:string[]; indices:Record<string,Bar[]>; stocks:Stock[];condition:Condition|null
+  ranking:{version:string;weights:Record<string,number>;error?:string}}
 export type Fill = {
   id:string; symbol:string; paper:boolean; day:string; qty:number; remaining:number;
   price:number; fees:number; side:string; stop:number; target:number; note:string; pnl:number|null

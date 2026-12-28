@@ -100,14 +100,11 @@ class Detector:
                     breadth=breadth, participation=participation)
 
 
-def current(info, expected, snapshots):
+def closing_history(info, symbols):
     quotes = info["quotes"]
-    index = [b for b in quotes.get("NIFTY 50", []) if b[0] <= info["date"]][-LIMITS["window"]:]
-    detector = Detector(quotes, snapshots)
-    member_date = as_of(detector.member_dates, info["date"])
-    members = snapshots.get(member_date, []) if snapshots else m.GROUPS["Nifty 500"]
+    index = [b for b in quotes.get("NIFTY 50", []) if b[0] <= info["date"]][-51:]
     sessions = {b[0]: {} for b in index}
-    for symbol in members:
+    for symbol in symbols:
         for row in reversed(quotes.get(symbol, [])):
             if not index or row[0] < index[0][0]:
                 break
@@ -116,5 +113,11 @@ def current(info, expected, snapshots):
     history = {}
     for bars in sessions.values():
         history, _ = advance(history, bars)
+    return index, history
+
+
+def current(info, expected, snapshots, closing=None):
+    detector = Detector(info["quotes"], snapshots)
+    index, history = closing or closing_history(info, info["quotes"].keys() - m.INDICES.keys())
     reading = detector.measure(index, history, expected)
     return dict(**reading, version=VERSION, limits=LIMITS, expected=expected)

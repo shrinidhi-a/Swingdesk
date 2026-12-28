@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react'
 import {ArrowRight,ArrowUpRight,Bookmark,Check,ChevronRight,ExternalLink,ListFilter,Minus,Plus,Search,TrendingUp,TrendingDown,X,Zap,Undo2} from 'lucide-react'
 import {type Data,type Save,type Stock,type Modal,type Company,type Bar,api,cash,date,match,num,signed,sizing,tone,universes} from './lib'
 import {PriceChart,Spark} from './charts'
+import {BroadScore} from './scoring'
 
 export type Props={data:Data; open:(modal:Modal)=>void; save:Save; go:(page:string)=>void; paper:boolean}
 export function Name({s}:{s:Company}){
@@ -110,6 +111,8 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
   const rows=all.filter(s=>s.size<=size&&(!home&&!qualified || s.eligible) && (!watch || data.desk.watch.includes(s.symbol)) &&
     (!sector||s.sector===sector)&&(!filter||s.setup===filter)&&match(s,query))
   if(sort==='Setup score')rows.sort((a,b)=>b.score-a.score)
+  if(sort==='Broad score')rows.sort((a,b)=>(b.broad?.total??-1)-(a.broad?.total??-1)||b.relative-a.relative||
+    (a.symbol<b.symbol?-1:a.symbol>b.symbol?1:0))
   if(sort==='Lowest risk')rows.sort((a,b)=>(a.riskScore??101)-(b.riskScore??101))
   if(sort==='Highest risk')rows.sort((a,b)=>(b.riskScore??-1)-(a.riskScore??-1))
   if(sort==='Daily gain')rows.sort((a,b)=>b.change-a.change)
@@ -130,12 +133,15 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
       <select aria-label="Setup" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">All setups</option>
         {[...new Set(all.map(s=>s.setup))].map(s=><option key={s}>{s}</option>)}</select>
       <select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
-        {['Setup score','Lowest risk','Highest risk','Daily gain','Daily loss','Symbol'].map(s=><option key={s}>{s}</option>)}</select>
+        {['Setup score','Broad score','Lowest risk','Highest risk','Daily gain','Daily loss','Symbol'].map(s=><option key={s}>{s}</option>)}</select>
       <label className="toggle"><input type="checkbox" checked={qualified} onChange={e=>setQualified(e.target.checked)}/>Qualified only</label>
     </div>}
+    {!home&&sort==='Broad score'&&<div className="note">Experimental ranking · Coverage appears below each broad score. Qualification and levels still use the setup score.</div>}
     {!!shown.length?<div className="scroll"><table className="stocks">
       <thead><tr><th>Stock</th><th>Close</th><th className="daily-change">Change</th><th className="spark">Trend · 20D</th><th className="setup">Setup</th>
-        <th>Score</th><th title="0–100 · Higher means more volatile">Risk<span className="risk-label"> score</span></th>
+        <th title="Original setup score">Score</th>
+        {!home&&<th title="Experimental broad score / data coverage" className={sort==='Broad score'?'purple':''}>Broad</th>}
+        <th title="0–100 · Higher means more volatile">Risk<span className="risk-label"> score</span></th>
         <th className="level">Entry</th><th className="level">Stop loss</th><th className="level">Target</th><th/></tr></thead>
       <tbody>{shown.map(s=><tr key={s.symbol} onClick={()=>open({kind:'detail',symbol:s.symbol})}>
         <td><button className="plain"><Name s={s}/></button></td>
@@ -144,6 +150,8 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
         <td className="spark"><Spark rows={s.rows}/></td><td className="setup"><Tag s={s}/></td>
         <td><div className="score" title={s.eligible?'Qualified':'Outside plan rules'}><b>{s.score}</b>
           <i><span style={{width:s.score+'%',backgroundColor:s.eligible?'#13b689':'#b8bdcc'}}/></i></div></td>
+        {!home&&<td className="broad-cell" title="Broad score / data coverage">{s.broad?
+          <><b className="purple">{num(s.broad.total,1)}</b><small>{s.broad.coverage}%</small></>:'—'}</td>}
         <td><Risk s={s}/></td>
         <td className="level">{s.eligible?cash(s.entry):'—'}</td><td className={'level '+(s.eligible?'negative':'')}>{s.eligible?cash(s.stop):'—'}</td>
         <td className={'level '+(s.eligible?'positive':'')}>{s.eligible?cash(s.target):'—'}</td>
@@ -155,6 +163,8 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
         <Name s={s}/><span>Awaiting daily history</span></button>)}
     {!home&&<More count={count} total={rows.length} more={()=>setCount(count+50)}/>}
     <div className="note"><b>Risk score (0–100)</b> ranks recent volatility across scored Nifty 500 stocks. Higher means more volatile.
+      {!home&&<><br/><b>Broad</b> shows the experimental score and data coverage. Open a stock for all eight contributions. Scores rank stocks and do not estimate win probability.
+        {data.market.ranking.error&&<span className="amber"> {data.market.ranking.error}</span>}</>}
       <br/>A setup needs a score of 65+ and a close above the 50-day average. <button className="inline-link" onClick={()=>go('Backtest')}>Check historical results</button> before using these levels.
       <br/><button className="inline-link" onClick={()=>go('Intraday')}>View intraday prices</button> · {Object.keys(data.intraday.quotes).length} quotes today · May be delayed.</div>
   </section>
@@ -210,6 +220,7 @@ export function Detail({data,open,save,paper,s}:{s:Stock}&Props){
     <div className="tiles"><div>20 DMA<b>{num(s.sma20)}</b></div><div>50 DMA<b>{num(s.sma50)}</b></div><div>RSI (14)<b>{s.rsi}</b></div><div>Volume<b>{s.vol}×</b></div></div>
     <div className="checks">{s.checks.map(([label,v,ok])=><div key={label} className="flex">
       {ok?<Check size={16} className="positive"/>:<Minus size={16} className="muted"/>}{label}<b>+{ok?v:0}</b></div>)}</div>
+    <BroadScore stock={s} market={data.market}/>
     <Research key={s.symbol} symbol={s.symbol}/>
     <div className="foot"><button className="btn primary" onClick={()=>open({kind:'Log trade',symbol:s.symbol})}><Plus size={16}/> Log {paper?'paper ':''}trade</button></div>
   </>

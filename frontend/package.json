@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "start": "cd .. && python3 -m backend.server",
-    "test": "cd .. && python3 -m unittest discover -s tests -p test_swingdesk.py && python3 -m unittest discover -s tests -p test_portfolio.py && python3 -m unittest discover -s tests -p test_conditions.py"
+    "test": "cd .. && python3 -m unittest discover -s tests -p test_swingdesk.py && python3 -m unittest discover -s tests -p test_portfolio.py && python3 -m unittest discover -s tests -p test_conditions.py && python3 -m unittest discover -s tests -p test_scoring.py"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",

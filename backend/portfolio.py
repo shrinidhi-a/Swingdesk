@@ -6,10 +6,10 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable
 
-from . import conditions, market as m
+from . import conditions, market as m, scoring
 
 
-VERSION = "portfolio-1.1"
+VERSION = "portfolio-1.2"
 MIN_COVERAGE = .8
 SERVICE_RATE = .0000307 + .000001  # Exchange and SEBI
 GST_MULTIPLIER = 1.18
@@ -36,6 +36,8 @@ def contraction(rows, close):
 RULES = {
     "baseline": Strategy("Setup score", "Original setup score ≥65.",
                          lambda r, p, event: p["eligible"]),
+    "broad": Strategy("Broad score", "Experimental score ≥65, highest first. Includes score bands and weight tests.",
+                      lambda r, p, event: p["broad"] >= 65),
     "breakout": Strategy("Breakout", "Close above the prior 20 highs on ≥1.2× average volume.",
                          lambda r, p, event: p["setup"] == "Breakout" and p["vol"] >= 1.2),
     "pullback": Strategy("Pullback", "Rising close within 1.5% of SMA20, with SMA20 above SMA50.",
@@ -100,6 +102,8 @@ def options():
 
 
 def settings(raw):
+    if "weights" in raw:
+        raise ValueError("This version tests only the published score weights and sensitivity profiles.")
     group = raw.get("universe")
     pair = raw.get("strategies")
     if not isinstance(group, str) or group not in m.GROUPS:
@@ -191,6 +195,9 @@ class Portfolio:
             self.book[symbol] = dict(symbol=symbol, strategy=strategy, signal=plan["day"], condition=condition,
                                      start=bar[0], qty=qty, entry=price, stop=plan["stop"],
                                      target=plan["target"], buyFee=fee, mark=price, age=0)
+            if "broad" in plan:
+                self.book[symbol].update(setupScore=plan["score"], broadScore=plan["broad"],
+                                         scoreCoverage=plan["coverage"])
 
     def step(self, strategy, ranked, bars, last, condition=conditions.UNKNOWN, scale=1):
         if scale:
@@ -283,6 +290,10 @@ def build_signals(info, config, members, earnings, index, first, last):
         digest.update(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
     record([index, snapshots, earnings, broad or sorted(breadth_symbols), detector.vix])
+    evaluate = "broad" in pair
+    if evaluate:
+        filings = scoring.filings()
+        record([filings, {s: m.UNIVERSE[s][1] for s in symbols if s in m.UNIVERSE}])
     for symbol in symbols:
         rows = info["quotes"].get(symbol, [])
         record([symbol, rows])
@@ -309,6 +320,12 @@ def build_signals(info, config, members, earnings, index, first, last):
         ready = 0
         releases = 0
         bench = index[i-20:i+1]
+        reading = detector.measure(index[i+1-conditions.LIMITS["window"]:i+1], history, index[i][0])
+        if evaluate:
+            constituents = broad.get(reading["membership"], []) if broad else m.GROUPS["Nifty 500"]
+            session = scoring.Session(bench, history, constituents, reading, filings)
+            candidates = []
+            dated = 0
         for symbol in eligible:
             rows = history.get(symbol, [])
             if len(rows) < needed:
@@ -321,18 +338,52 @@ def build_signals(info, config, members, earnings, index, first, last):
             plan = m.signal(rows, bench)
             if not 0 < plan["stop"] < plan["entry"]:
                 continue
+            order = {k: plan[k] for k in ("day", "entry", "stop", "target", "relative", "score")}
+            if evaluate:
+                values = session.factors(symbol, rows)
+                order.update(scoring.scores(values), coverage=scoring.coverage(values))
+                plan["broad"] = order["broad"]
+                dated += values["fundamentals"] is not None
+                candidates.append((symbol, order))
             for key in pair:
                 if RULES[key].matches(rows, plan, event):
-                    ranked[key].append((symbol, plan))
-        for choices in ranked.values():
+                    ranked[key].append((symbol, order))
+        for key, choices in ranked.items():
             if ready < len(eligible) * MIN_COVERAGE:
                 choices.clear()
+            elif key == "broad":
+                ranked[key] = scoring.rank(choices, key)
             else:
                 choices.sort(key=lambda item: (-item[1]["relative"], item[0]))
-        reading = detector.measure(index[i+1-conditions.LIMITS["window"]:i+1], history, index[i][0])
+        if evaluate:
+            active = ready >= len(eligible) * MIN_COVERAGE
+            ranked["samples"] = scoring.selections(candidates if active else [])
+            ranked["dated"] = dated if active else 0
+            ranked["candidates"] = len(candidates) if active else 0
         signals.append((ranked, bars[i+1], ready, releases if ready >= len(eligible) * MIN_COVERAGE else 0, reading))
     return signals, dict(fingerprint=digest.hexdigest(), shocks=shocks, historical=group in members,
                          universeSize=len(m.GROUPS[group]), warmup=needed, events=sum(s[3] for s in signals))
+
+
+def score_study(config, signals):
+    """Replay equal-size shortlists in independent accounts, with and without condition gates."""
+    accounts = {gate: {key: Portfolio(config) for key in signals[0][0]["samples"]}
+                for gate in ("All", *conditions.LABELS)}
+    for i, (ranked, bars, _, _, reading) in enumerate(signals):
+        label = reading["label"]
+        for gate, group in accounts.items():
+            for key, account in group.items():
+                entries = ranked["samples"][key] if gate in ("All", label) else ()
+                account.step(key, entries, bars, i == len(signals)-1, label)
+
+    def stats(account):
+        n = len(account.trades)
+        perf = performance(account.equity)
+        return dict(trades=n, net=perf["net"], drawdown=perf["drawdown"], open=len(account.book),
+                    stale=account.stale, expectancy=round(sum(t["pnl"] for t in account.trades)/n, 2) if n else None)
+
+    return dict(candidates=sum(s[0]["candidates"] for s in signals), dated=sum(s[0]["dated"] for s in signals),
+                results={gate: {key: stats(a) for key, a in group.items()} for gate, group in accounts.items()})
 
 
 def compare(info, raw):
@@ -380,7 +431,8 @@ def compare(info, raw):
                 base = forward.base.equity[a-start]
                 fold["net"] = round(m.pct(forward.base.equity[b-start], base), 3) if base > 0 else None
         ready = [s[2] for s in signals[start:end]]
-        return dict(dates=[b[0] for b in window], folds=folds, benchmark=benchmark, coverage=ready,
+        study = score_study(config, signals[start:end]) if "broad" in pair else None
+        return dict(dates=[b[0] for b in window], folds=folds, benchmark=benchmark, coverage=ready, study=study,
                     conditions=[s[4] for s in signals[start:end]],
                     paused=sum(n < coverage["universeSize"] * MIN_COVERAGE for n in ready),
                     results={k: v.report() for k, v in portfolios.items()})
@@ -388,10 +440,12 @@ def compare(info, raw):
     training = period(0, split)
     heldout = period(split, count, training["results"])
     return dict(version=VERSION, config=config, data=coverage, training=training, heldout=heldout,
+                ranking=(dict(version=scoring.VERSION, profiles=scoring.PROFILES, top=scoring.TOP,
+                              bands=scoring.BANDS) if "broad" in pair else None),
                 conditions=dict(version=conditions.VERSION, limits=conditions.LIMITS,
                                 historical="Nifty 500" in members, policies=conditions.POLICIES),
                 assumptions=dict(benchmark="Nifty 50 price index", minCoverage=MIN_COVERAGE,
-                                 order="20-session relative strength descending, symbol ascending",
+                                 order="Broad score first for Broad only; then 20-session relative strength descending, symbol ascending",
                                  entry="Next session, higher of trigger or open, cancel at target",
                                  exit="Gap at open, stop before target, time or period end at close",
                                  costs="NSE equity estimates v1, adverse slippage per side in bps"),

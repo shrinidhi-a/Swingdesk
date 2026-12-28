@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Download,FlaskConical,Play} from 'lucide-react'
 import {api,cash,date,num,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
+import {ScoreStudy,type Ranking,type Study} from './scoring'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
 type Options={version:string;strategies:Strategy[];historical:string[]}
@@ -12,10 +13,11 @@ type Result=Curve & {trades:Trade[];open:unknown[];skipped:number;stale:number;w
   policies:Record<'scaled'|'bullish',Curve & {trades:number;stale:number;open:number}>
   factor:number|null;avgWin:number|null;avgLoss:number|null;expectancy:number|null}
 type Period={dates:string[];coverage:number[];paused:number;benchmark:Curve;results:Record<string,Result>;
-  conditions:Reading[]
+  conditions:Reading[];study:Study|null
   folds:{through:string;start:string;end:string;leader:string;returns:Record<string,number>;net:number|null}[]}
 type Run={version:string;snapshot:string;config:{strategies:string[];universe:string;capital:number};
   conditions:{version:string;historical:boolean}
+  ranking:Ranking|null
   data:{fingerprint:string;shocks:[string,string][];historical:boolean;warmup:number;universeSize:number;events:number};
   heldout:Period;training:Period}
 type Names=Record<string,string>
@@ -67,6 +69,8 @@ export function Comparison({close}:{close:string}){
           <small>{options.historical.includes(group)?'Dated member lists':'Current members · Survivorship bias'}</small>
         </label>
       </fieldset>
+      {pair.includes('broad')&&<p>Broad score uses eight factors. Missing inputs, including undated fundamentals, receive half weight.
+        The extra ranking test compares both scores on identical candidates and varies momentum and sector weights.</p>}
       <fieldset disabled={busy}>
         {fields.slice(0,4).map(([name,label,value,min,max,step])=><label key={name}>{label}
           <input type="number" required {...{name,min,max,step}} defaultValue={value}/></label>)}
@@ -80,7 +84,7 @@ export function Comparison({close}:{close:string}){
             <input type="number" required {...{name,min,max,step}} defaultValue={value}/></label>)}
         </fieldset>
         <p>Blank dates use all completed sessions after warm-up. Both rules require a close above SMA50.
-          Signals compete by 20-session relative strength, then symbol. Entries expire the next session.
+          Broad score ranks by points first. All rules then rank by 20-session relative strength and symbol. Entries expire the next session.
           Stops take priority on ambiguous bars. Delivery or intraday charges include estimated STT, stamp duty, exchange and SEBI fees and GST.
           Slippage applies on both sides (1 bp = 0.01%). Excludes dividends, DP charges and income tax.</p>
       </details>
@@ -144,6 +148,7 @@ function Report({run,names}:{run:Run;names:Names}){
       </div>
     </section>
     <Equity key={String(held)} part={part} names={names}/>
+    {part.study&&run.ranking&&<ScoreStudy study={part.study} ranking={run.ranking}/>}
     <Exposure part={part} names={names} rules={run.conditions}/>
     {!!folds.length&&<section className="card table-card report">
       <div className="section-head"><h2>Walk-forward selections</h2></div>

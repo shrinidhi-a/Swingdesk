@@ -6,6 +6,8 @@ desk.json
 market.json
 intraday.json
 holidays.json
+fundamentals.json
+backtest-inputs.json
 *.sdb
 damaged-*.bin
 *.sqlite*

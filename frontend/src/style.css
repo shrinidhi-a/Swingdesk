@@ -184,6 +184,18 @@ tbody tr:last-child td{border:0}
 .score{gap:7px}
 .score i{background:#edf0f4;height:5px;border-radius:4px;width:42px;overflow:hidden}
 .score i span{display:block;height:100%;border-radius:4px}
+.broad-cell small{font-size:10.5px;margin-top:2px}
+.broad-detail{border-top:1px solid var(--border);margin-top:18px}
+.broad-detail>small:last-child{margin-top:12px}
+.factor{display:grid;grid-template-columns:minmax(0,1fr) 80px;gap:12px;align-items:center;border-bottom:1px solid var(--border);padding:10px 0;font-size:13px}
+.factor>div:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.factor small{margin-top:3px;line-height:1.5}
+.factor-bar{margin-top:5px;border-radius:4px;background:#edf0f4;overflow:hidden}
+.factor-bar>div{height:5px;background:var(--purple)}
+.factor-bar .neutral{background:#b8bdcc}
+.study summary{font-size:13px;font-weight:600;color:var(--purple);cursor:pointer;padding:14px 22px;border-top:1px solid var(--border)}
+.study tr>:first-child{position:sticky;left:0;background:white;border-right:1px solid var(--border)}
+.study thead tr>:first-child{background:#f9fafe}
 .note{padding:16px 23px;font-size:12px;color:var(--muted);border-top:1px solid #eceef4;line-height:1.6}
 .lower{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap);align-items:start}
 .lower>.card{padding:0 24px 20px}
@@ -440,6 +452,7 @@ form label input,form label select,textarea{font-weight:440;width:100%}
   .stocks .icon{width:25px}
 }
 @media(max-width:590px){
+  .stocks:has(.broad-cell) .setup{display:none}
   .stocks .tag svg{display:none}
   .stocks th,.stocks td{padding:0 4px;font-size:11.5px}
   .stocks tr>:last-child{padding-right:5px}
@@ -465,8 +478,16 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 @media(max-width:419px){
   .stocks .daily-change{display:none}
   .compact-change{display:block;font-size:10.5px;margin-top:3px}
+  .study tr>:first-child{white-space:normal;min-width:105px;max-width:112px}
+}
+@media(max-width:389px){
+  .stocks:has(.broad-cell) :is(th,td){padding-inline:2px}
+  .stocks:has(.broad-cell) .name{gap:4px}
+  .stocks:has(.broad-cell) .identity :is(b,small){max-width:70px;overflow:hidden;text-overflow:ellipsis}
+  .stocks:has(.broad-cell) tr>:first-child{padding-left:6px}
 }
 @media(max-width:359px){
+  .stocks:has(.broad-cell) .name img,.stocks:has(.broad-cell) .monogram{display:none}
   .stocks .name{gap:4px}
   .stocks .name small{max-width:66px}
   .stocks .name b{font-size:10px}

@@ -16,6 +16,7 @@
 !backend/market.py
 !backend/portfolio.py
 !backend/conditions.py
+!backend/scoring.py
 !backend/production.py
 !backend/manage.py
 !backend/requirements.txt

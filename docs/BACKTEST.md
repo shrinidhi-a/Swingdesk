@@ -1,4 +1,4 @@
-# Portfolio comparisons · portfolio-1.1
+# Portfolio comparisons · portfolio-1.2
 
 Use **Backtest → Compare portfolios** to compare two long-only rules. All accounts are simulated in memory using completed daily bars. The comparison never reads journal balances, places orders, changes the scanner or writes to either book.
 
@@ -51,6 +51,7 @@ Both strategies use the longer required warm-up: 51 consecutive valid bars, or 2
 | Rule | Additional conditions at the signal close |
 | --- | --- |
 | Setup score | Existing scanner eligibility, including a score of at least 65. |
+| Broad score | [Experimental eight-factor score](SCORING.md) of at least 65, ranked highest first. Also runs a separate top-five and score-band comparison. |
 | Breakout | Close exceeds the highest of the previous 20 highs and volume is at least 1.2× average. |
 | Pullback | Close increased, is within 1.5% of SMA20, and SMA20 exceeds SMA50. |
 | Momentum | Gain of at least 5% in 20 sessions and simple RSI14 from 50 to 75 inclusive. |
@@ -63,7 +64,7 @@ Both strategies use the longer required warm-up: 51 consecutive valid bars, or 2
 
 - The benchmark supplies the session calendar. Date limits apply to trading sessions with earlier prices available for warm-up. At least 30 evaluation sessions must remain. The earlier training period uses the requested integer percentage, rounded down to whole sessions. The later test starts with fresh cash, using the preceding close for its first signals. Open positions exit at the period-end close if that day's bar is available.
 - Each fixed portfolio uses the same dates. Walk-forward divides the test into three consecutive windows. At each boundary it chooses the higher compounded return through the preceding close, combining training results and each fixed portfolio’s test equity so far. Ties go to strategy A. Existing holdings keep their original exits. Only new entries switch strategies. This comparison always selects one rule, even when both have lost money.
-- Rank candidates by descending relative strength, breaking ties alphabetically. Reserve a slot and up to the allocation cap from prior-close equity and available cash **before** checking the next bar. Untriggered reservations expire after one session. Proceeds and freed slots are reusable next session. No leverage, shorting, fractional shares or multiple lots per symbol.
+- Broad score orders by descending points first. All strategies use descending relative strength and then alphabetical symbol to decide remaining ties. Reserve a slot and up to the allocation cap from prior-close equity and available cash **before** checking the next bar. Untriggered reservations expire after one session. Proceeds and freed slots are reusable next session. No leverage, shorting, fractional shares or multiple lots per symbol.
 - The trigger is the signal high plus 0.1%. Stop distance is the greater of 1% of trigger and 1.25× mean true range over 14 sessions. The target is twice this distance above trigger. A touched order fills at the higher of open or trigger plus adverse slippage. Cancel at or above target. At that fill, whole shares are limited by cash including delivery buy fees, allocation and the risk budget divided by the distance to the slipped stop. This assumes sizing at execution. Fees and gaps can push losses beyond the risk budget.
 - For existing holdings, gaps through a level exit at the open. Otherwise, check stop before target, including the entry bar, then time exit at close with the entry day counted as day one. Daily bars cannot establish intraday sequence, market depth, partial fills or circuit-limit execution.
 - Slippage reduces each sale and increases each purchase. One basis point is 0.01%. Estimated charges per side use 0.00307% exchange and 0.0001% SEBI fees, plus 18% GST on those fees and the configured flat brokerage. Delivery STT is 0.1% each side with 0.015% buy stamp duty. Same-session exits instead use 0.025% sell STT and 0.003% buy stamp duty, with the delivery reservation reconciled. Each side's total is rounded to paise. These are configurable brokerage and fixed illustrative equity rates, without historical rate changes, instrument-specific exemptions, statutory rounding, DP fees, dividends or personal taxes. The original flat cost is never added here.
