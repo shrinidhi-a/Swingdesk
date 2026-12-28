@@ -32,6 +32,8 @@ Double-click **Swingdesk.command** in this folder, then open [Swingdesk](http://
 
 ## Daily workflow
 
+**[Exit policies](docs/EXITS.md)**: compare six alternatives against the fixed 2R, seven-session baseline in **Backtest → Compare portfolios**. Choose a policy independently for a shortlist or a new automated paper portfolio.
+
 1. **Settings**: optional starting capital, risk budget and maximum allocation. Both books use these settings independently. Capital is initially blank. The 0.5% risk and 25% allocation defaults are editable examples.
 2. **Overview / Screener**: check the date, scan status and market breadth. Expand **Market condition → How it’s calculated** for the latest closing trend, India VIX, advances, participation and exposure guidance. Filter stocks by Nifty 50, 100, 200 or 500. Click any stock to inspect the daily chart, score calculation, trigger, risk, size, public ratios and headlines. Bookmark stocks to save them. A high score means several technical conditions matched; it does not estimate a win probability.
 3. **Backtest → Compare portfolios**: choose two strategies, set cash and risk limits, then compare training and held-out returns with Nifty 50. Inspect the walk-forward choices, drawdowns and fills. **Market conditions at entry** compares each strategy with two simulated entry filters. **Export run** saves both periods as JSON. [Rules, costs and a reproducible example](docs/BACKTEST.md). **Original backtest** retains the earlier per-trade simulation. Paper mode is available in Log trade, Portfolio and Trade journal.

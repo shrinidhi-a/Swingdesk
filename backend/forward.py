@@ -6,7 +6,7 @@ import tempfile
 import threading
 import uuid
 
-from . import conditions, market as m, portfolio as p, scoring
+from . import conditions, exits, market as m, portfolio as p, scoring
 
 
 VERSION = "paper-1.0"
@@ -14,11 +14,17 @@ FILE = "automated.json"
 lock = threading.Lock()
 
 
-def version(strategy):
+def version(strategy, rule=None):
     parts = [VERSION, p.VERSION]
     if strategy == "broad":
         parts.extend([scoring.VERSION, conditions.VERSION])
+    if rule:
+        parts.append(exits.VERSION)
     return " / ".join(parts)
+
+
+def current_version(config):
+    return version(config["strategy"], config.get("exitRule"))
 
 
 def read():
@@ -33,9 +39,11 @@ def validate(state):
     ids = set()
     for a in state["accounts"]:
         c = p.limits(a["config"])
+        rule = exits.settings(a["config"].get("exitRule", {}))
         cash = c["capital"]
         realized = 0
         lots = {}
+        levels = {}
         signals = {}
         for event in a["events"]:
             if event["kind"] == "Plan":
@@ -43,9 +51,27 @@ def validate(state):
                 if key in signals or event["saved"] >= opening(event["due"]) or event["day"] >= event["due"]:
                     raise ValueError("Invalid automated plan.")
                 signals[key] = event
+            if event["kind"] == "Update":
+                symbol = event["symbol"]
+                if symbol not in lots or lots[symbol][0] != event["qty"]:
+                    raise ValueError("Invalid automated level update.")
+                active = levels[symbol]
+                if "stop" in event:
+                    if (not rule.keys() & {"trail", "atr", "breakeven"}
+                            or event["previous"] != active["stop"] or event["stop"] <= active["stop"]):
+                        raise ValueError("Invalid automated trailing stop.")
+                    active["stop"] = event["stop"]
+                elif "extend" in rule and event.get("timeout") == c["days"]+rule["extend"] and "timeout" not in active:
+                    active["timeout"] = event["timeout"]
+                elif "momentum" in rule and event.get("weak") is True:
+                    active["weak"] = True
+                else:
+                    raise ValueError("Invalid automated exit change.")
             if event["kind"] not in ("Buy", "Sell"):
                 continue
             symbol, qty = event["symbol"], event["qty"]
+            if type(qty) is not int or qty < 1:
+                raise ValueError("Invalid automated quantity.")
             value = round(event["price"] * qty, 2)
             if event["kind"] == "Buy":
                 plan = signals.pop((symbol, event["signal"]), None)
@@ -53,15 +79,29 @@ def validate(state):
                         or round(value + event["fee"], 2) > plan["budget"]):
                     raise ValueError("Invalid automated entry.")
                 lots[symbol] = (qty, event["price"], event["fee"])
+                levels[symbol] = dict(stop=plan["stop"], target=plan["target"],
+                                      **exits.initial(plan, rule, qty, event["price"]))
                 cash = round(cash - value - event["fee"], 2)
             else:
-                n, price, fee = lots.pop(symbol)
-                pnl = round(value - n * price - fee - event["fee"], 2)
-                if n != qty or pnl != event["pnl"]:
+                n, price, fee = lots.pop(symbol, (0, 0, 0))
+                allocated = event.get("buyFee", fee)
+                pnl = round(value - qty*price - allocated - event["fee"], 2)
+                if (qty > n or not 0 <= allocated <= fee or pnl != event["pnl"]
+                        or event.get("remaining", n-qty) != n-qty):
                     raise ValueError("Invalid automated exit.")
+                if n > qty:
+                    active = levels[symbol]
+                    if qty != active.pop("partialQty", None):
+                        raise ValueError("Invalid partial sale.")
+                    active.pop("partialAt")
+                    active["sold"] = qty
+                    lots[symbol] = (n-qty, price, round(fee-allocated, 2))
+                elif allocated != fee:
+                    raise ValueError("Unallocated entry fees.")
                 cash = round(cash + value - event["fee"], 2)
                 realized = round(realized + pnl, 2)
         book = a["book"]
+        fields = {"stop", "target", "threshold", "partialAt", "partialQty", "atrDistance", "sold", "timeout", "weak"}
         equity = round(cash + sum(lot["qty"] * lot["mark"] for lot in book.values()), 2)
         pending = {plan["symbol"] for plan in a["plans"]}
         for plan in a["plans"]:
@@ -75,6 +115,7 @@ def validate(state):
                 or (a["daily"] and (a["daily"][-1]["day"] != a["last"] or a["daily"][-1]["equity"] != equity))
                 or equity != a["equity"] or round(equity-c["capital"]-realized, 2) != a["unrealized"]
                 or lots != {s: (v["qty"], v["entry"], v["buyFee"]) for s, v in book.items()}
+                or any(levels[s] != {k: v[k] for k in fields if k in v} for s, v in book.items())
                 or len(book) + len(a["plans"]) > c["slots"]):
             raise ValueError("Automated portfolio does not reconcile.")
         ids.add(a["id"])
@@ -190,6 +231,10 @@ def reserve(a, view, stamp, due):
         plan["qty"] = size(plan, round(signal["entry"]*(1+c["slippage"]/10000), 2), c)
         if not plan["qty"]:
             continue
+        rule = c.get("exitRule", {})
+        if "atr" in rule:
+            plan["atr"] = p.signal_atr(view.details[symbol])
+        plan.update(exits.initial(plan, rule, plan["qty"], round(signal["entry"]*(1+c["slippage"]/10000), 2)))
         a["plans"].append(plan)
         event(a, stamp, "Plan", **plan)
         available = round(available-budget, 2)
@@ -214,7 +259,7 @@ def execute(a, view, stamp):
     c, day = a["config"], view.info["date"]
     account = p.Portfolio(c)
     account.cash, account.book = a["cash"], a["book"]
-    bars, bought, stale = {}, {}, []
+    bars, stale = {}, []
     for symbol, lot in account.book.items():
         bar = observe(view, symbol, lot["mark"], lot["marked"])
         if bar:
@@ -251,23 +296,14 @@ def execute(a, view, stamp):
         account.cash = round(account.cash-price*qty-fee, 2)
         account.book[symbol] = dict(symbol=symbol, start=day, marked=day, signal=plan["day"],
                                     entry=price, qty=qty, buyFee=fee, stop=plan["stop"],
-                                    target=plan["target"], age=0, mark=price)
+                                    target=plan["target"], age=0, mark=price,
+                                    **exits.initial(plan, account.rule, qty, price))
         bars[symbol] = bar
-        bought[symbol] = account.book[symbol]
     a["plans"] = []
     account.settle(bars, exit_overdue=True)
-    for symbol, lot in bought.items():
-        fee = p.costs(lot["entry"]*lot["qty"], True, c["brokerage"], symbol not in account.book)
-        event(a, stamp, "Buy", symbol=symbol, day=day, signal=lot["signal"], price=lot["entry"],
-              qty=lot["qty"], fee=fee, bar=bars[symbol])
-    for trade in account.trades:
-        symbol = trade["symbol"]
-        bar = bars[symbol]
-        ambiguous = (trade["reason"] == "Stop" and bar[2] >= trade["target"])
-        fee = p.costs(trade["exit"]*trade["qty"], False, c["brokerage"], symbol in bought)
-        event(a, stamp, "Sell", symbol=symbol, day=day, price=trade["exit"], qty=trade["qty"],
-              fee=fee, pnl=trade["pnl"], reason=trade["reason"], ambiguous=ambiguous, bar=bar)
-        a["realized"] = round(a["realized"]+trade["pnl"], 2)
+    for row in account.events:
+        event(a, stamp, bar=bars[row["symbol"]], **row)
+    a["realized"] = round(a["realized"]+account.realized, 2)
     a.update(cash=account.cash, equity=account.equity[-1], stale=stale,
              unrealized=round(account.equity[-1]-c["capital"]-a["realized"], 2))
 
@@ -277,7 +313,7 @@ def advance(a, view, stamp):
     day = info.get("date")
     if (not day or day <= a["last"] or day < view.expected or info.get("provisional")
             or not m.trading_day(dt.date.fromisoformat(day)) or not a["active"]
-            or a["version"] != version(a["config"]["strategy"])):
+            or a["version"] != current_version(a["config"])):
         return False
     due = next_day(day)
     if not day+"T16:00:00+05:30" <= info["scanned"] <= stamp < opening(due):
@@ -321,7 +357,7 @@ def report(state, selected=""):
             if selected == a["id"]:
                 return a
             continue
-        current = a["version"] == version(a["config"]["strategy"])
+        current = a["version"] == current_version(a["config"])
         result.append(dict(a, current=current, events=a["events"][-50:]))
     if selected:
         raise ValueError("Unknown automated portfolio.")
@@ -342,12 +378,15 @@ def change(payload, view):
             if strategy == "earnings" and not p.sources()[1]:
                 raise ValueError("Post-earnings requires dated releases.")
             config = dict(p.limits(payload), strategy=strategy, universe=group)
-            if any(not a.get("stopped") and a["config"] == config and a["version"] == version(strategy)
+            rule = exits.settings(payload.get("exitRule", {}))
+            if rule:
+                config["exitRule"] = rule
+            if any(not a.get("stopped") and a["config"] == config and a["version"] == current_version(config)
                    for a in state["accounts"]):
                 raise ValueError("This portfolio already exists. Choose different settings or resume it.")
             capital = config["capital"]
             a = dict(id=uuid.uuid4().hex, config=config, name=p.RULES[strategy].name,
-                     version=version(strategy), active=True, enabled=stamp, last="", book={}, plans=[],
+                     version=current_version(config), active=True, enabled=stamp, last="", book={}, plans=[],
                      cash=capital, equity=capital, realized=0, unrealized=0, daily=[], events=[], stale=[])
             state["accounts"].append(a)
             event(a, stamp, "Started")
@@ -373,7 +412,7 @@ def change(payload, view):
                 return report(state)
             if a.get("stopped") or action != ("pause" if a["active"] else "resume"):
                 raise ValueError("Invalid automated portfolio action.")
-            if a["version"] != version(a["config"]["strategy"]):
+            if a["version"] != current_version(a["config"]):
                 raise ValueError("Rule version changed. Start a new portfolio.")
             a["active"] = action == "resume"
             if a["active"]:

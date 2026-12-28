@@ -13,7 +13,7 @@ The [market condition](BACKTEST.md) sets the exposure scale: full limits in bull
 
 ## Reading a plan
 
-The trigger is 0.1% above the signal high. The distance to the stop is the greater of 1% of the trigger or 1.25 times the 14-session average true range. The first checkpoint is one such distance above the trigger. The final target is two distances above it. The checkpoint has no simulated sale.
+The trigger is 0.1% above the signal high. The distance to the stop is the greater of 1% of the trigger or 1.25 times the 14-session average true range. The first checkpoint is one such distance above the trigger. The final target is two distances above it. Only the **Partial profit** policy models a sale at the first checkpoint.
 
 The maximum entry is the highest fill price preserving 1.5:1 gross reward/risk, rounded down to paise. The next session must touch the trigger. Apply 5 basis points of adverse slippage to the higher of the open and trigger. Skip an entry above the cap, even if the price later falls. If the session opens below the trigger and the low hits the stop, order is uncertain and the model skips entry.
 
@@ -21,7 +21,7 @@ Shares are rounded down to satisfy available cash, allocation and risk at the ma
 
 ## Evidence and follow-up
 
-**Plan & evidence** compares the same stock and chart setup over up to 252 benchmark sessions after 50 warm-up sessions. Signals require the trend and turnover checks above. The comparison does not recreate portfolio constraints, daily ranks, market filters or every strategy condition. It uses the next-session entry cap and one position at a time. Stop takes precedence on ambiguous exits. Existing positions that gap beyond a level exit at the open. Remaining positions exit at the seventh session’s close. Missing or discontinuous histories reset the model. Only completed trades count.
+**Plan & evidence** compares the same stock and chart setup over up to 252 benchmark sessions after 50 warm-up sessions. Signals require the trend and turnover checks above. The comparison does not recreate portfolio constraints, daily ranks, market filters or every strategy condition. It uses the next-session entry cap and one position at a time. Stop takes precedence on ambiguous exits. Existing positions that gap beyond a level exit at the open. The default exit uses a seven-session limit. Choosing another [exit policy](EXITS.md) updates the historical sample and stores the policy with the plan. Missing or discontinuous histories reset the model. Only completed trades count.
 
 Results show the arithmetic mean net return and win rate using a 100-share reference lot, ₹0 brokerage, 5 basis points of slippage each way and [estimated NSE charges](BACKTEST.md) including applicable same-day fees. Fewer than 20 closed trades are flagged as insufficient evidence. These historical samples are descriptive and subject to selection bias.
 

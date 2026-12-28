@@ -2,9 +2,10 @@ import {useEffect,useState,type FormEvent} from 'react'
 import {Download,FlaskConical,Play} from 'lucide-react'
 import {api,cash,date,num,replay,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
 import {ScoreStudy,type Ranking,type Study} from './scoring'
+import {ExitReport,ExitSettings,values,type Params,type Study as ExitStudy} from './exits'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
-export type Options={version:string;strategies:Strategy[];historical:string[]}
+export type Options={version:string;strategies:Strategy[];historical:string[];exitParams:Params}
 type Curve={net:number;drawdown:number;equity:number[]}
 type Trade={strategy:string;symbol:string;signal:string;condition:ConditionLabel;start:string;end:string;entry:number;exit:number;
   qty:number;stop:number;target:number;fees:number;pnl:number;reason:string}
@@ -19,7 +20,7 @@ type Run={version:string;snapshot:string;config:{strategies:string[];universe:st
   conditions:{version:string;historical:boolean}
   ranking:Ranking|null
   data:{fingerprint:string;shocks:[string,string][];historical:boolean;warmup:number;universeSize:number;events:number};
-  heldout:Period;training:Period}
+  heldout:Period & {exits:ExitStudy};training:Period}
 type Names=Record<string,string>
 
 const colors=['#6746e5','#078775','#c0711a','#596882']
@@ -50,7 +51,7 @@ export function Comparison({close}:{close:string}){
     const form=new FormData(e.currentTarget)
     setBusy(true);fail('');setRun(undefined);update('')
     try{
-      setRun(await replay<Run>('compare',{universe:group,strategies:pair,start:form.get('start'),end:form.get('end'),
+      setRun(await replay<Run>('compare',{universe:group,strategies:pair,start:form.get('start'),end:form.get('end'),exitValues:values(form),
         ...Object.fromEntries(fields.map(([key])=>[key,Number(form.get(key))]))},update))
     }catch(e){fail((e as Error).message)}finally{setBusy(false)}
   }
@@ -89,6 +90,7 @@ export function Comparison({close}:{close:string}){
           Stops take priority on ambiguous bars. Delivery and same-day charges include estimated STT, stamp duty, exchange and SEBI fees and GST.
           Slippage applies on both sides (1 bp = 0.01%). Excludes dividends, DP charges and income tax.</p>
       </details>
+      <ExitSettings params={options.exitParams} busy={busy}/>
       <div className="compare-action">
         <p>Train on the earlier sessions, then test on later dates with fresh cash. Compare both with Nifty 50 and a strategy chosen from prior results.</p>
         <button className="btn primary" disabled={busy||pair[0]===pair[1]}><Play size={16}/>{busy?'Simulating…':'Run comparison'}</button>
@@ -149,6 +151,7 @@ function Report({run,names}:{run:Run;names:Names}){
         {keys.some(k=>!results[k].trades.length)&&<b> A portfolio with no trades provides no performance evidence.</b>}
       </div>
     </section>
+    {held&&<ExitReport study={run.heldout.exits} names={names}/>}
     <Equity key={String(held)} part={part} names={names}/>
     {part.study&&run.ranking&&<ScoreStudy study={part.study} ranking={run.ranking}/>}
     <Exposure part={part} names={names} rules={run.conditions}/>

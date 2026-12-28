@@ -17,6 +17,7 @@
 !backend/refresh.py
 !backend/replay.py
 !backend/portfolio.py
+!backend/exits.py
 !backend/forward.py
 !backend/shortlist.py
 !backend/conditions.py

@@ -15,6 +15,7 @@ SOURCES = [
     "backend/forward.py", "tests/test_forward.py", "frontend/src/automated.tsx", "docs/AUTOMATED.md",
     "backend/shortlist.py", "tests/test_shortlist.py", "frontend/src/shortlist.tsx", "docs/SHORTLIST.md",
     "backend/portfolio.py", "tests/test_portfolio.py", "frontend/src/comparison.tsx", "docs/BACKTEST.md",
+    "backend/exits.py", "tests/test_exits.py", "frontend/src/exits.tsx", "docs/EXITS.md",
     "backend/conditions.py", "tests/test_conditions.py", "frontend/src/conditions.tsx",
     "backend/scoring.py", "tests/test_scoring.py", "frontend/src/scoring.tsx", "docs/SCORING.md",
     "tests/test_swingdesk.py", "tests/test_deployment.py",

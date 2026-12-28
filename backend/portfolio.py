@@ -6,7 +6,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable
 
-from . import conditions, market as m, scoring
+from . import conditions, exits, market as m, scoring
 
 
 VERSION = "portfolio-1.2"
@@ -96,7 +96,7 @@ def sources():
 
 def options():
     members, earnings = sources()
-    return dict(version=VERSION, historical=list(members), strategies=[
+    return dict(version=VERSION, exitParams=exits.PARAMS, historical=list(members), strategies=[
         dict(id=k, name=v.name, rule=v.rule, warmup=v.warmup,
              available=k != "earnings" or bool(earnings)) for k, v in RULES.items()])
 
@@ -113,7 +113,8 @@ def settings(raw):
         raise ValueError("Choose two different strategies.")
     result = dict(universe=group, strategies=pair, start=day(raw["start"]) if raw.get("start") else "",
                   end=day(raw["end"]) if raw.get("end") else "")
-    return dict(result, **limits(raw, training=True))
+    return dict(result, **limits(raw, training=True),
+                exitValues=exits.settings(raw.get("exitValues", {}), study=True))
 
 
 def limits(raw, training=False):
@@ -131,40 +132,34 @@ def limits(raw, training=False):
     return result
 
 
-def costs(turnover, buy, brokerage, same_day=False):
+def costs(turnover, buy, brokerage, same_day=False, *, intraday_buy=0):
     """Estimated NSE equity fees per side, rupees. Slippage is in fill prices."""
     service = brokerage + turnover * SERVICE_RATE
     stt = (0 if buy else .00025) if same_day else DELIVERY_STT
     stamp = (.00003 if same_day else DELIVERY_STAMP) if buy else 0
-    return round(service * GST_MULTIPLIER + turnover * (stt + stamp), 2)
+    charges = service * GST_MULTIPLIER + turnover * (stt + stamp)
+    if intraday_buy:
+        # A single buy can be partly delivered. Round once for the whole order.
+        charges -= intraday_buy * (DELIVERY_STT + DELIVERY_STAMP - .00003)
+    return round(charges, 2)
 
 
-def exit_price(position, bar, days, last):
-    date, opening, high, low, close, _ = bar
-    stop, target = position["stop"], position["target"]
-    if date != position["start"]:
-        if opening <= stop:
-            return opening, "Gap down"
-        if opening >= target:
-            return opening, "Gap up"
-    if low <= stop:
-        return stop, "Stop"
-    if high >= target:
-        return target, "Target"
-    if position["age"] >= days:
-        return close, "Time"
-    if last:
-        return close, "Period end"
-    return None
+def signal_atr(plan):
+    return round(plan["atrPct"]*plan["price"]/100, 6)
 
 
 class Portfolio:
-    def __init__(self, config):
+    def __init__(self, config, *, audit=True):
         self.config = config
         self.cash = config["capital"]
         self.slip = config["slippage"] / 10000
         self.book = {}
         self.trades = []
+        self.rule = exits.settings(config.get("exitRule", {}))
+        self.events = []
+        self.audit = audit
+        self.exposure = []
+        self.realized = 0
         self.equity = [self.cash]
         self.skipped = self.stale = 0
 
@@ -201,7 +196,8 @@ class Portfolio:
             self.cash = round(self.cash - price * qty - fee, 2)
             self.book[symbol] = dict(symbol=symbol, strategy=strategy, signal=plan["day"], condition=condition,
                                      start=bar[0], qty=qty, entry=price, stop=plan["stop"],
-                                     target=plan["target"], buyFee=fee, mark=price, age=0)
+                                     target=plan["target"], buyFee=fee, mark=price, age=0,
+                                     **exits.initial(plan, self.rule, qty, price))
             if "broad" in plan:
                 self.book[symbol].update(setupScore=plan["score"], broadScore=plan["broad"],
                                          scoreCoverage=plan["coverage"])
@@ -211,31 +207,65 @@ class Portfolio:
             self.enter(strategy, ranked, bars, condition, scale)
         self.settle(bars, last)
 
-    def settle(self, bars, last=False, *, exit_overdue=False):
+    def sell(self, pos, day, sale):
+        """Allocate a single buy order's fees; charge each sale as a separate order."""
         broker = self.config["brokerage"]
+        n, qty = pos["qty"], sale["qty"]
+        price = round(sale["raw"]*(1-self.slip), 2)
+        same = day == pos["start"]
+        buy_fee = pos["buyFee"]
+        if qty < n:
+            buy_fee = (costs(pos["entry"]*qty, True, broker*qty/n, True) if same
+                       else round(buy_fee*qty/n, 2))
+        fee = costs(price*qty, False, broker, same)
+        pnl = round((price-pos["entry"])*qty-buy_fee-fee, 2)
+        self.cash = round(self.cash+price*qty-fee, 2)
+        self.realized = round(self.realized+pnl, 2)
+        if self.audit:
+            self.events.append(dict(kind="Sell", symbol=pos["symbol"], day=day, qty=qty, price=price,
+                                    remaining=n-qty, fee=fee, buyFee=buy_fee, pnl=pnl,
+                                    reason=sale["reason"], ambiguous=sale["ambiguous"]))
+        if qty < n:
+            pos.update(qty=n-qty, buyFee=round(pos["buyFee"]-buy_fee, 2), sold=qty,
+                       partialPnl=pnl, partialFees=round(fee+buy_fee, 2))
+            pos.pop("partialQty")
+            pos.pop("partialAt")
+            return
+        # Round-trip statistics count each entry only once, even with two sales.
+        self.trades.append(dict(pos, qty=n+pos.get("sold", 0), end=day, exit=price, reason=sale["reason"],
+                                fees=round(buy_fee+fee+pos.get("partialFees", 0), 2),
+                                pnl=round(pnl+pos.get("partialPnl", 0), 2)))
+        del self.book[pos["symbol"]]
+
+    def settle(self, bars, last=False, *, exit_overdue=False):
         for symbol, pos in list(self.book.items()):
             pos["age"] += 1
             bar = bars.get(symbol)
             if not bar:
                 self.stale += 1
                 continue
+            sales, change = exits.decide(pos, bar, self.config["days"], self.rule, last, exit_overdue)
             pos["mark"] = bar[4]
-            # Forward accounts can miss the scheduled closing exit during a
-            # data outage. Use the first observed open once it is overdue.
-            fill = ((bar[1], "Overdue time exit") if exit_overdue and pos["age"] > self.config["days"]
-                    else exit_price(pos, bar, self.config["days"], last))
-            if not fill:
-                continue
-            raw, reason = fill
-            price = round(raw * (1 - self.slip), 2)
-            same = bar[0] == pos["start"]
-            buy, sell = pos["qty"] * pos["entry"], pos["qty"] * price
-            fees = round(costs(buy, True, broker, same) + costs(sell, False, broker, same), 2)
-            pnl = round(sell - buy - fees, 2)
-            self.cash = round(self.cash + sell + pos["buyFee"] - fees, 2)
-            self.trades.append(dict(**pos, end=bar[0], exit=price, reason=reason, fees=fees, pnl=pnl))
-            del self.book[symbol]
-        self.equity.append(round(self.cash + sum(p["qty"] * p["mark"] for p in self.book.values()), 2))
+            qty = pos["qty"]
+            if bar[0] == pos["start"]:
+                if sales:
+                    sold = sum(s["qty"] for s in sales)
+                    fee = costs(pos["entry"]*qty, True, self.config["brokerage"], sold == qty,
+                                intraday_buy=pos["entry"]*sold if sold < qty else 0)
+                    self.cash = round(self.cash+pos["buyFee"]-fee, 2)
+                    pos["buyFee"] = fee
+                if self.audit:
+                    initial_stop = change["previous"] if change and "stop" in change else pos["stop"]
+                    self.events.append(dict(kind="Buy", day=bar[0], symbol=symbol, signal=pos["signal"],
+                                            qty=qty, price=pos["entry"], fee=pos["buyFee"],
+                                            stop=initial_stop, target=pos["target"]))
+            for sale in sales:
+                self.sell(pos, bar[0], sale)
+            if change and self.audit:
+                self.events.append(dict(kind="Update", symbol=symbol, day=bar[0], qty=pos["qty"], **change))
+        held = sum(p["qty"]*p["mark"] for p in self.book.values())
+        self.equity.append(round(self.cash+held, 2))
+        self.exposure.append(100*held/self.equity[-1] if self.equity[-1] > 0 else 0)
 
     def report(self):
         values = [t["pnl"] for t in self.trades]
@@ -267,8 +297,8 @@ def performance(curve):
 class Comparison:
     """Run the same ranked signals and exits under independent entry budgets."""
     def __init__(self, config):
-        self.base = Portfolio(config)
-        self.alternatives = {k: Portfolio(config) for k in conditions.POLICIES}
+        self.base = Portfolio(config, audit=False)
+        self.alternatives = {k: Portfolio(config, audit=False) for k in conditions.POLICIES}
 
     def step(self, strategy, ranked, bars, last, label):
         self.base.step(strategy, ranked, bars, last, label)
@@ -354,6 +384,7 @@ def build_signals(info, config, members, earnings, index, first, last, progress=
             if not 0 < plan["stop"] < plan["entry"]:
                 continue
             order = {k: plan[k] for k in ("day", "entry", "stop", "target", "relative", "score")}
+            order["atr"] = signal_atr(plan)
             if evaluate:
                 values = session.factors(symbol, rows)
                 order.update(scoring.scores(values), coverage=scoring.coverage(values))
@@ -382,7 +413,7 @@ def build_signals(info, config, members, earnings, index, first, last, progress=
 
 def score_study(config, signals):
     """Replay equal-size shortlists in independent accounts, with and without condition gates."""
-    accounts = {gate: {key: Portfolio(config) for key in signals[0][0]["samples"]}
+    accounts = {gate: {key: Portfolio(config, audit=False) for key in signals[0][0]["samples"]}
                 for gate in ("All", *conditions.LABELS)}
     for i, (ranked, bars, _, _, reading) in enumerate(signals):
         label = reading["label"]
@@ -399,6 +430,35 @@ def score_study(config, signals):
 
     return dict(candidates=sum(s[0]["candidates"] for s in signals), dated=sum(s[0]["dated"] for s in signals),
                 results={gate: {key: stats(a) for key, a in group.items()} for gate, group in accounts.items()})
+
+
+def exit_study(config, signals):
+    """Independent accounts, identical ranked inputs, no forced sale at the test boundary."""
+    variants = {"fixed": (7, {})}
+    if config["days"] != 7:
+        variants["custom"] = (config["days"], {})
+    for key, value in config["exitValues"].items():
+        variants[key] = (config["days"], {key: value})
+
+    def simulate(strategy, days, rule):
+        account = Portfolio(dict(config, days=days, exitRule=rule))
+        for ranked, bars, _, _, reading in signals:
+            account.step(strategy, ranked[strategy], bars, False, reading["label"])
+        result = account.report()
+        n = len(account.trades)
+        for event in account.events:
+            # Bar evaluation time; the daily candle cannot tell us the execution minute.
+            event["at"] = event["day"]+"T15:30:00+05:30"
+        return dict(days=days, rule=rule, closed=n, events=account.events, open=result["open"],
+                    cash=account.cash, realized=account.realized,
+                    unrealized=round(account.equity[-1]-config["capital"]-account.realized, 2),
+                    openValue=round(account.equity[-1]-account.cash, 2),
+                    holding=round(sum(t["age"] for t in account.trades)/n, 2) if n else None,
+                    exposure=round(sum(account.exposure)/len(signals), 2),
+                    **{k: result[k] for k in ("net", "drawdown", "expectancy", "avgWin", "avgLoss", "stale")})
+
+    return {key: {name: simulate(key, days, rule) for name, (days, rule) in variants.items()}
+            for key in config["strategies"]}
 
 
 def compare(info, raw, *, prepared=None, progress=None):
@@ -467,7 +527,10 @@ def compare(info, raw, *, prepared=None, progress=None):
     if progress:
         progress("Testing later dates", 88)
     heldout = period(split, count, training["results"])
-    return dict(version=VERSION, config=config, data=coverage, training=training, heldout=heldout,
+    if progress:
+        progress("Comparing exit policies", 96)
+    heldout["exits"] = exit_study(config, signals[split:])
+    return dict(version=VERSION, exitVersion=exits.VERSION, config=config, data=coverage, training=training, heldout=heldout,
                 ranking=(dict(version=scoring.VERSION, profiles=scoring.PROFILES, top=scoring.TOP,
                               bands=scoring.BANDS) if "broad" in pair else None),
                 conditions=dict(version=conditions.VERSION, limits=conditions.LIMITS,

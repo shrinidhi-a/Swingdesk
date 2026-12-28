@@ -193,6 +193,21 @@ class ShortlistTests(unittest.TestCase):
                 self.post(**payload)
         self.assertFalse(self.path.exists())
 
+    def test_policy_is_opt_in_and_saved_without_changing_signals(self):
+        original = self.post()["result"]
+        self.assertEqual(original, self.post(config=dict(self.config, exitRule={}))["result"])
+        changed = self.post(config=dict(self.config, exitRule={"partial": 50}))["result"]
+        self.assertNotEqual(original["id"], changed["id"])
+        for old, new in zip(original["plans"], changed["plans"], strict=True):
+            for key in ("symbol", "entry", "stop", "target", "qty", "loss"):
+                self.assertEqual(old[key], new[key])
+            self.assertEqual(new["partialQty"], new["qty"]//2)
+            self.assertLess(new["ratio"], old["ratio"])
+        self.assertEqual(sl.read()["lists"][0]["id"], original["id"])
+        self.assertEqual(sl.read()["lists"][1]["config"]["exitRule"], {"partial": 50})
+        with self.assertRaises(ValueError):
+            self.post(config=dict(self.config, exitRule={"partial": 110}))
+
     def test_review_matches_signal_and_due_session_without_rewriting(self):
         result = self.post()["result"]
         original = self.path.read_bytes()
@@ -203,12 +218,15 @@ class ShortlistTests(unittest.TestCase):
         self.view.info["scanned"] = self.due+"T17:00:00+05:30"
         self.now.return_value = dt.datetime.fromisoformat(self.view.info["scanned"])
         buy = dict(kind="Buy", symbol=s, signal=self.day, day=self.due, qty=3, price=158)
-        events = [dict(buy, signal="2026-12-23"), buy, dict(kind="Sell", symbol=s, pnl=5.75)]
+        events = [dict(buy, signal="2026-12-23"), buy, dict(kind="Sell", symbol=s, qty=1, pnl=3),
+                  dict(kind="Sell", symbol=s, qty=2, pnl=2.75), dict(buy, signal=self.due),
+                  dict(kind="Sell", symbol=s, qty=3, pnl=100)]
         account = dict(id="test", name="Setup score", events=events)
         with patch.object(forward, "read", return_value=dict(accounts=[account])):
             check = server.read_api("/api/shortlist", result["id"])["review"][s]
         self.assertIn("above maximum", check["status"])
         match, = check["matches"]
+        self.assertEqual(match["remaining"], 0)
         self.assertEqual(match["pnl"], 5.75)
         self.assertEqual(self.path.read_bytes(), original)
 

@@ -313,7 +313,6 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 }
 @media(max-width:760px){
   .pick{padding:16px}
-  .shortlist.test fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
   .shortlist.test fieldset button{grid-column:1/-1}
   .shortlist label{font-size:12px}
 }
@@ -332,6 +331,23 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 .forward-scroll th{position:sticky;top:0}
 .comparison{grid-template-columns:minmax(0,1fr)}
 .test.comparison fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}
+.shortlist.test fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}
+.exit-fields{grid-column:1/-1;display:flex;align-items:end;gap:14px;flex-wrap:wrap}
+.exit-fields label{flex:0 1 180px;min-width:0}
+.exit-fields small{flex:1 1 200px;align-self:center;line-height:1.55}
+.shortlist .exit-fields{grid-column:1/4}
+.shortlist .exit-fields label{flex:1 1 135px}
+.exit-report .chosen td{background:#f5f3ff}
+.exit-report .link{text-align:left;white-space:normal;min-width:112px;padding-block:7px}
+.exit-report summary{padding:14px 22px;color:var(--purple);cursor:pointer;font-weight:560;font-size:13px}
+.exit-focus{display:grid;gap:8px;padding:16px 22px;background:#f8f9fc;font-size:13px}
+.exit-focus .flex{gap:8px 22px;flex-wrap:wrap}
+.forward-detail.test p+p{margin-top:0}
+@media(max-width:760px){
+  .shortlist.test fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shortlist .exit-fields{grid-column:1/-1}
+  .exit-fields label,.shortlist .exit-fields label{flex:1 1 110px}
+}
 .test.comparison .strategy-pair{grid-template-columns:2fr 2fr 1.35fr;align-items:start}
 .comparison label small{font-weight:420}
 .comparison summary{cursor:pointer;color:var(--purple);font-size:13px;font-weight:560}

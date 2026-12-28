@@ -3,13 +3,14 @@ import {ChevronRight,Save} from 'lucide-react'
 import {api,cash,date,num,signed,sum,tone,universes} from './lib'
 import type {Options} from './comparison'
 import {BookmarkButton,Name,type Props} from './research'
+import {active,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
-type Config={strategy:string;universe:string;sectorLimit:number;correlation:number}
-type Plan={symbol:string;sector:string;setup:string;price:number;score:number;volatility:number;turnover:number;
+type Config={strategy:string;universe:string;sectorLimit:number;correlation:number;exitRule?:Rule}
+type Plan=Levels & {symbol:string;sector:string;setup:string;price:number;score:number;volatility:number;turnover:number;
   relative:number;points:number;entry:number;limit:number;stop:number;first:number;target:number;upside:number;
   qty:number|null;cost:number|null;loss:number|null;ratio:number;
   history:{start:string;end:string;count:number;insufficient:boolean;win:number|null;mean:number|null}}
-type Review={status:string;matches:{name:string;price:number;qty:number;pnl:number|null}[]}
+type Review={status:string;matches:{name:string;price:number;qty:number;pnl:number|null;remaining?:number;exitRule?:Rule;days?:number}[]}
 type List={id:string;eligible:true;config:Config;day:string;due:string;condition:string;version:string;scale:number;rule:string;
   cash:number|null;limits:{risk:number;allocation:number;capital:number};plans:Plan[];reason:string}
 type Report={rev:number;config:Config;result:List|{eligible:false;reason:string};frozen:List|null;
@@ -29,6 +30,7 @@ function Sizing({list}:{list:List}){
 
 function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:number;list:List;review?:Review;props:Props;archive:boolean}){
   const {data,open,save}=props,s=data.companies[x.symbol],h=x.history
+  const rule=list.config.exitRule
   return <article className="card pick">
     <div className="flex spread">
       <div className="flex"><span className="count">{rank}</span>
@@ -51,9 +53,11 @@ function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:numbe
       <div><small>Shares</small><b>{x.qty==null?'Unsized':num(x.qty,0)}</b></div>
       <div><small>Planned loss</small><b>{x.loss==null?'—':cash(x.loss)}</b></div>
     </div>
+    <small>Exit: {policy(rule)}{rule&&` · ${active(rule,x)||'Adjust after each close'} · ${rule.extend?'7 sessions before extension':'7 sessions'}`}</small>
     {archive&&<div className="sources"><b>{review?.status||'Awaiting the completed session'}</b>
       {review&&<p>{review.matches.length?'Independent paper activity':'No matching paper purchases.'}</p>}
       {review?.matches.map((v,i)=><p key={i}>{v.name} · {v.qty} shares at {cash(v.price)}
+        {v.exitRule&&` · ${policy(v.exitRule,v.days)}`}{v.remaining!=null&&` · ${v.remaining} open`}
         {v.pnl!=null&&<> · Realized <b className={tone(v.pnl)}>{cash(v.pnl)}</b></>}</p>)}</div>}
     <details>
       <summary>Plan &amp; evidence <span>{h.count} historical trades{h.insufficient?' · Insufficient evidence':''}</span></summary>
@@ -62,7 +66,7 @@ function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:numbe
           <p>{list.rule} Closed above its 50-day average and passed the turnover and exposure checks.</p>
           <p>Close {cash(x.price)} · Rank score {num(x.points,1)}/100. Use only on {date(list.due,true)}.
           Skip if the opening gap or slippage takes entry above {cash(x.limit)}, the stop may precede the trigger, or the trigger is missed.</p>
-          <p>First checkpoint {cash(x.first)}. Model exit at stop, final target or session seven’s close.
+          <p>First checkpoint {cash(x.first)}. {rule?'Levels assume a trigger fill with slippage. Recheck after a gap.':'Model exit at stop, final target or session seven’s close.'}
             {x.cost!=null&&` Budget at maximum entry: ${cash(x.cost)} including fees.`} Gaps can exceed planned loss.</p></div>
         <div><b>Same stock and chart setup</b>
           <p>{date(h.start,true)} – {date(h.end,true)} · {h.count} closed trades.
@@ -92,7 +96,7 @@ export function Shortlist(props:Props){
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     const fields=new FormData(e.currentTarget)
-    const config={strategy:fields.get('strategy'),universe:fields.get('universe'),
+    const config={strategy:fields.get('strategy'),universe:fields.get('universe'),exitRule:values(fields),
       sectorLimit:Number(fields.get('sectorLimit')),correlation:Number(fields.get('correlation'))}
     const id=++request.current
     wait(true);fail('');notify('')
@@ -126,6 +130,7 @@ export function Shortlist(props:Props){
             {[1,2,3,4,5].map(n=><option key={n}>{n}</option>)}</select></label>
           <label>Block correlation ≥<select name="correlation" defaultValue={config.correlation}>
             {[60,70,80,90,0].map(n=><option key={n} value={n}>{n?(n/100).toFixed(2):'Off'}</option>)}</select></label>
+          <ExitFields params={options.exitParams} initial={config.exitRule}/>
           <button className="btn primary"><Save size={16}/>{r.eligible?'Apply & save':'Save settings'}</button>
         </fieldset>
       </form>:selected?<button className="link" onClick={()=>navigate('')}>Return to latest</button>
@@ -144,6 +149,8 @@ export function Shortlist(props:Props){
             Allocation is a ceiling. Share counts round down to stay within the cash, allocation and risk limits.
             Size, loss and net reward/risk use the maximum entry with estimated delivery fees and 5 bps exit slippage, ₹0 brokerage.
             Target upside uses the trigger plus 5 bps before fees. It is not an expected return.</p>
+          {config.exitRule&&<p>The policy changes historical exits. Ranking keeps the original entry signals and final target.
+            Partial reward/risk uses both sales where quantities allow. Stop updates apply from the next session.</p>}
           <small>{r.version}</small></details>
         <small>Signal: {date(r.day,true)} close · {saved?`Saved ${date(saved.saved.slice(0,10),true)} at ${saved.saved.slice(11,16)} IST`:'Current preview · Apply & save to keep this version'}.
           {' '}Research only. No live triggers or orders. Check prices with your broker.</small>

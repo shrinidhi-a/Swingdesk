@@ -8,7 +8,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from . import conditions, forward, market as m, portfolio as p, scoring
+from . import conditions, exits, forward, market as m, portfolio as p, scoring
 
 
 VERSION = "shortlist-1.0"
@@ -20,13 +20,14 @@ MIN_TURNOVER = 5  # crore rupees
 
 
 def settings(raw):
-    if (not isinstance(raw, dict) or raw.keys() != DEFAULT.keys()
+    if (not isinstance(raw, dict) or raw.keys()-{"exitRule"} != DEFAULT.keys()
             or not isinstance(raw["strategy"], str) or raw["strategy"] not in p.RULES
             or not isinstance(raw["universe"], str) or raw["universe"] not in m.GROUPS
             or type(raw["sectorLimit"]) is not int or not 1 <= raw["sectorLimit"] <= 5
             or type(raw["correlation"]) is not int or raw["correlation"] not in (0, 60, 70, 80, 90)):
         raise ValueError("Choose a valid strategy, universe and exposure limits.")
-    return raw
+    rule = exits.settings(raw.get("exitRule", {}))
+    return raw if rule else {k: raw[k] for k in DEFAULT}
 
 
 def levels(signal):
@@ -65,43 +66,48 @@ def turnover(rows):
     return statistics.median(b[4]*b[5] for b in rows[-20:])/1e7
 
 
-def evidence(view, symbol, setup):
+def evidence(view, symbol, setup, rule=None):
     """Same stock and chart setup, not a replay of today's cross-sectional rank."""
     quotes = view.info["quotes"]
     index = quotes["NIFTY 50"][-(252+50):]
     bars = {b[0]: b for b in quotes[symbol] if conditions.valid(b)}
     rows = []
     returns = []
-    plan = position = None
+    plan = account = None
+    rule = rule or {}
     for i, session in enumerate(index):
         bar = bars.get(session[0])
         if not bar or (rows and max(abs(bar[j]/rows[-1][4]-1) for j in (1, 4)) >= .30):
             rows = []
-            plan = position = None
+            plan = account = None
         if not bar:
             continue
         rows.append(bar)
         if plan:
             price, _ = trigger(plan, bar)
             if price:
-                position = dict(plan, start=bar[0], age=0, price=price)
+                # One reference lot; use the same fee allocation and exit engine as paper accounts.
+                account = p.Portfolio(dict(COST, capital=100*price, days=DAYS, exitRule=rule))
+                fee = p.costs(100*price, True, 0)
+                account.cash = -fee
+                account.book[symbol] = dict(symbol=symbol, signal=rows[-2][0], entry=price,
+                                            start=bar[0], age=0, qty=100, buyFee=fee, mark=price,
+                                            stop=plan["stop"], target=plan["target"],
+                                            **exits.initial(plan, rule, 100, price))
             plan = None
-        if position:
-            position["age"] += 1
-            fill = p.exit_price(position, bar, DAYS, False)
-            if not fill:
+        if account:
+            account.settle({symbol: bar})
+            if account.book:
                 continue
-            same = bar[0] == position["start"]
-            out = round(fill[0]*(1-COST["slippage"]/10000), 2)
-            price = position["price"]
-            # A fixed unit makes fee rounding comparable across historical prices.
-            paid = 100*price+p.costs(100*price, True, 0, same)
-            returns.append(m.pct(100*out-p.costs(100*out, False, 0, same), paid))
-            position = None
+            paid = account.config["capital"]+account.events[0]["fee"]
+            returns.append(100*account.realized/paid)
+            account = None
         if len(rows) >= 51 and i < len(index)-1 and turnover(rows) >= MIN_TURNOVER:
             s = m.signal(rows[-51:], index[i-50:i+1])
             if s["setup"] == setup and s["price"] > s["sma50"] and s["stop"] > 0:
                 plan = levels(s)
+                if "atr" in rule:
+                    plan["atr"] = p.signal_atr(s)
     n = len(returns)
     return dict(start=index[50][0], end=index[-1][0], count=n, insufficient=n < 20,
                 win=round(100*sum(r > 0 for r in returns)/n, 1) if n else None,
@@ -175,8 +181,18 @@ def select(view, config, desk, lots, cash, scale):
         reward = round(proceeds(plan["target"], units)-cost, 2)
         if qty:
             cash = round(cash-cost, 2)
+        rule = config.get("exitRule", {})
+        if "atr" in rule:
+            plan["atr"] = p.signal_atr(view.details[s])
+        levels_at_trigger = exits.initial(plan, rule, units, buy(plan["entry"]))
+        if "partialQty" in levels_at_trigger:
+            count = levels_at_trigger["partialQty"]
+            reward = round(proceeds(plan["first"], count)+proceeds(plan["target"], units-count)-cost, 2)
+            if qty is None:
+                levels_at_trigger.pop("partialQty")
+        plan.update(levels_at_trigger)
         plan.update(qty=qty, cost=cost if qty else None, loss=loss if qty else None,
-                    ratio=round(reward/loss, 2), history=evidence(view, s, plan["setup"]))
+                    ratio=round(reward/loss, 2), history=evidence(view, s, plan["setup"], rule))
         plans.append(plan)
         held.add(s)
         sectors[sector] += 1
@@ -222,6 +238,8 @@ def build(view, config, desk, lots, clock):
                   version=" / ".join((VERSION, p.VERSION, conditions.VERSION, scoring.VERSION)),
                   plans=plans, reason=reason, cash=cash if desk["capital"] else None,
                   limits={k: desk[k] for k in ("capital", "risk", "allocation")})
+    if config.get("exitRule"):
+        result["version"] += " / "+exits.VERSION
     return dict(result, id=fingerprint(result))
 
 
@@ -296,9 +314,17 @@ def review(item, view, desk):
             events = [e for e in a["events"] if e.get("symbol") == s]
             for i, e in enumerate(events):
                 if e["kind"] == "Buy" and e["signal"] == item["day"] and e["day"] == due:
-                    sale = next((t for t in events[i+1:] if t["kind"] == "Sell"), None)
+                    sales = []
+                    for t in events[i+1:]:
+                        if t["kind"] == "Buy":
+                            break
+                        if t["kind"] == "Sell":
+                            sales.append(t)
                     matches.append(dict(name=a["name"]+" · "+a["id"][:8], price=e["price"], qty=e["qty"],
-                                        pnl=sale["pnl"] if sale else None))
+                                        exitRule=a.get("config", {}).get("exitRule", {}),
+                                        days=a.get("config", {}).get("days", DAYS),
+                                        remaining=e["qty"]-sum(t.get("qty", e["qty"]) for t in sales),
+                                        pnl=round(sum(t["pnl"] for t in sales), 2) if sales else None))
         for t in desk["fills"]:
             if t["paper"] and t["side"] == "Buy" and t["day"] == due and t["symbol"] == s:
                 matches.append(dict(name="Manual paper · same date", price=t["price"], qty=t["qty"], pnl=None))

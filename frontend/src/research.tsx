@@ -162,7 +162,7 @@ export function Detail({data,open,save,paper,s:summary,shortlist}:{s:Stock;short
       <div>Entry trigger<b>{cash(s.entry)}</b></div><div>Stop loss<b className="negative">{cash(s.stop)}</b></div>
       <div>Target<b className="positive">{cash(s.target)}</b></div><div>Risk : reward<b>1 : 2</b></div>
     </div>
-    <p>Trigger 0.1% above the session high. Risk per share is the larger of 1% of entry or 1.25 × the 14-day average true range. Verify tick sizes, price gaps and news with your broker.</p>
+    <p>Fixed 2R exit · 7 sessions. Trigger 0.1% above the session high. Risk per share is the larger of 1% of entry or 1.25 × the 14-day average true range. Verify tick sizes, price gaps and news with your broker.</p>
     {data.desk.capital?<p><b>{paper?'Paper':'Actual'} size limit: {size} shares</b> · {cash(size*s.entry)} exposure · {cash(size*(s.entry-s.stop))} planned risk before fees and gaps.</p>:
       <button className="link" onClick={()=>open({kind:'Settings'})}>Set capital and risk to calculate position size <ChevronRight size={15}/></button>}</>:
       <p>Outside the setup rules for this close. No entry, stop or target proposed.</p>}</>}

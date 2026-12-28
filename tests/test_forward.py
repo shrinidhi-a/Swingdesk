@@ -149,6 +149,51 @@ class Simulation(unittest.TestCase):
         self.assertEqual(trade["price"], round(96*.9995, 2))
         self.assertFalse(trade["ambiguous"])
 
+    def test_partial_restart_preserves_cost_basis_and_no_second_partial(self):
+        journal = server.JOURNAL.read_bytes()
+        a = self.start(exitRule={"partial": 40})
+        self.assertTrue(a["plans"][0]["partialQty"])
+        a = self.close(self.next, [102,105,101,104])
+        buy, sale = [e for e in a["events"] if e["kind"] in ("Buy", "Sell")]
+        self.assertEqual(sale["qty"], buy["qty"]*40//100)
+        self.assertEqual(a["book"][self.symbol]["qty"], sale["remaining"])
+        self.assertEqual(a["realized"], sale["pnl"])
+        self.assertAlmostEqual(a["unrealized"], (104-buy["price"])*sale["remaining"]-buy["fee"]+sale["buyFee"])
+        server.view = None
+        self.assertFalse(f.process(server.market_view()))
+        a = self.close(self.after, [104,109,100,108])
+        sales = [e for e in a["events"] if e["kind"] == "Sell"]
+        self.assertEqual(len(sales), 2)
+        self.assertEqual(sum(e["qty"] for e in sales), buy["qty"])
+        self.assertAlmostEqual(a["realized"], sum(e["pnl"] for e in sales))
+        self.assertEqual(a["unrealized"], 0)
+        self.assertFalse(a["book"])
+        self.assertEqual(journal, server.JOURNAL.read_bytes())
+        sales[0]["remaining"] += 1
+        with self.assertRaises(ValueError):
+            f.validate(dict(rev=1, accounts=[a]))
+
+    def test_stops_survive_restart_and_legacy_account_keeps_running(self):
+        old = self.start()
+        self.assertNotIn("exitRule", old["config"])
+        with self.assertRaises(ValueError):
+            self.start(rev=1, exitRule={})
+        self.start(rev=1, exitRule={"trail": 1})
+        self.close(self.next, [102,105,101,104])
+        fixed, trail = f.read()["accounts"]
+        self.assertEqual(fixed["book"][self.symbol]["stop"], old["plans"][0]["stop"])
+        self.assertEqual(trail["book"][self.symbol]["stop"], 102.96)
+        update, = [e for e in trail["events"] if e["kind"] == "Update"]
+        self.assertTrue(update["at"].startswith(self.next))
+        self.assertEqual(update["stop"], 102.96)
+        server.view = None
+        self.close(self.after, [102,105,101,104])
+        fixed, trail = f.read()["accounts"]
+        self.assertTrue(fixed["book"])
+        self.assertFalse(trail["book"])
+        self.assertTrue(any(e.get("reason") == "Gap down" for e in trail["events"]))
+        self.assertTrue(all(a["current"] for a in f.report(f.read())["accounts"]))
+
     def test_stale_marks_and_missed_sessions(self):
         self.start()
         self.close(self.next, [102,103,101,102])
@@ -292,7 +337,8 @@ class Simulation(unittest.TestCase):
         old = manage.backup().read_bytes()
         self.start()
         self.start(rev=1, strategy="relative", days=1)
-        self.close(self.next, [102,103,101,102])
+        self.start(rev=2, exitRule={"partial": 50})
+        self.close(self.next, [102,105,101,102])
         before = f.read()
         blob = manage.backup().read_bytes()
         self.assertNotIn(b"automated.json", blob)
@@ -300,7 +346,10 @@ class Simulation(unittest.TestCase):
         manage.restore(blob, key)
         self.assertEqual(before, f.read())
         self.assertFalse(f.process(server.market_view()))
-        first, second = f.read()["accounts"]
+        first, second, partial = f.read()["accounts"]
+        self.assertGreater(partial["book"][self.symbol]["sold"], 0)
+        self.assertNotIn("partialQty", partial["book"][self.symbol])
+        self.assertGreater(partial["realized"], 0)
         lot = first["book"][self.symbol]
         self.assertAlmostEqual(first["cash"] + lot["qty"]*lot["mark"], first["equity"])
         self.assertAlmostEqual(first["unrealized"], (lot["mark"]-lot["entry"])*lot["qty"]-lot["buyFee"])

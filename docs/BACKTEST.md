@@ -2,6 +2,8 @@
 
 Use **Backtest → Compare portfolios** to compare two long-only rules. All accounts are simulated in memory using completed daily bars. The comparison never reads journal balances, places orders, changes the scanner or writes to either book.
 
+The [held-out exit comparison](EXITS.md) reuses both strategies’ ranked signals to compare six configurable exits. It keeps open positions marked at the boundary, while the main comparison below attempts a final sale.
+
 ## Reproduce a baseline
 
 1. Complete a closing scan. Privately retain that `.data/market.json` and any `.data/backtest-inputs.json` alongside the application version. The price cache rolls forward and providers can revise old bars.

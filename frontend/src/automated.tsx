@@ -3,14 +3,15 @@ import {Download,Pause,Play,Plus,Radar,Square,Trash2} from 'lucide-react'
 import {api,cash,date,signed,tone,universes,type Data} from './lib'
 import {fields,type Options} from './comparison'
 import {Metrics} from './trading'
+import {active,changeText,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
-type Plan={symbol:string;day:string;due:string;entry:number;stop:number;target:number;qty:number;budget:number;risk:number}
-type Lot={symbol:string;start:string;marked:string;entry:number;stop:number;target:number;qty:number;mark:number;age:number;buyFee:number}
+type Plan=Levels & {symbol:string;day:string;due:string;entry:number;stop:number;target:number;qty:number;budget:number;risk:number}
+type Lot=Levels & {symbol:string;start:string;marked:string;entry:number;stop:number;target:number;qty:number;mark:number;age:number;buyFee:number}
 type Entry={at:string;kind:string;symbol?:string;day?:string;due?:string;qty?:number;entry?:number;price?:number;fee?:number;
-  pnl?:number;reason?:string;ambiguous?:boolean}
+  pnl?:number;reason?:string;ambiguous?:boolean;previous?:number;stop?:number;timeout?:number;remaining?:number}
 type Account={id:string;name:string;active:boolean;stopped?:string;current:boolean;version:string;last:string;plans:Plan[];book:Record<string,Lot>;
   equity:number;cash:number;realized:number;unrealized:number;events:Entry[];stale:string[];
-  config:{universe:string;capital:number;slots:number;days:number;risk:number;allocation:number;brokerage:number;slippage:number};
+  config:{universe:string;capital:number;slots:number;days:number;risk:number;allocation:number;brokerage:number;slippage:number;exitRule?:Rule};
   daily:{day:string;equity:number;pnl:number;stale:string[]}[]}
 type Accounts={rev:number;accounts:Account[]}
 const inputs=fields.filter(([key])=>key!=='training')
@@ -23,7 +24,7 @@ function Setup({busy,start}:{busy:boolean;start:(payload:object)=>void}){
   function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     const form=new FormData(e.currentTarget)
-    start({action:'start',strategy,universe:form.get('universe'),
+    start({action:'start',strategy,universe:form.get('universe'),exitRule:values(form),
       ...Object.fromEntries(inputs.map(([key])=>[key,Number(form.get(key))]))})
   }
   return <form className="card test comparison forward-form" onSubmit={submit}>
@@ -38,6 +39,7 @@ function Setup({busy,start}:{busy:boolean;start:(payload:object)=>void}){
     <fieldset disabled={busy}>
       {inputs.map(([name,label,value,min,max,step])=><label key={name}>{label}
         <input type="number" required {...{name,min,max,step}} defaultValue={value}/></label>)}
+      {options&&<ExitFields params={options.exitParams}/>}
     </fieldset>
     <div className="compare-action">
       <p>Settings are fixed for each portfolio. Plans saved before 9:15 AM IST apply to that session only.
@@ -70,7 +72,7 @@ function Performance({accounts,selected,select}:{accounts:Account[];selected:str
       const net=last&&last.equity-base
       return <tr key={a.id} className={a.id===selected?'chosen':''}>
         <td><button className="link" aria-pressed={a.id===selected} onClick={()=>select(a.id)}>#{i+1} {a.name}</button>
-          <small>{a.config.universe} · {cash(a.config.capital,0)}</small></td>
+          <small>{a.config.universe} · {cash(a.config.capital,0)} · {policy(a.config.exitRule,a.config.days)}</small></td>
         <td><span className={'tag '+(a.active&&a.current?'positive':'amber')}>{mode(a)}</span></td>
         <td>{last?cash(last.equity):'—'}{rows.some(r=>r.stale.length)&&<small className="amber">Stale marks</small>}</td>
         <td className={tone(net)}>{last?cash(net):'—'}</td>
@@ -115,7 +117,8 @@ function Detail({a,index,busy,change,fail}:{a:Account;index:number;busy:boolean;
         </div>
       </div>
       <p>{mode(a)} · {a.last?'Through '+date(a.last,true):a.stopped?'No recorded closes':'Waiting for the next eligible close'} · {cash(c.capital)} starting cash
-        {' '}· {c.risk}% risk · {c.allocation}% per stock · {lots.length}/{c.slots} held · {c.days} sessions · {c.slippage} bps per side · {cash(c.brokerage)} brokerage</p>
+        {' '}· {c.risk}% risk · {c.allocation}% per stock · {lots.length}/{c.slots} held · {c.slippage} bps per side · {cash(c.brokerage)} brokerage</p>
+      <p><b>Exit: {policy(c.exitRule,c.days)}</b>{c.exitRule&&` · ${c.days} sessions before any extension · 2R target`}</p>
       <small>{a.version} · {a.stopped?`Stopped ${date(a.stopped.slice(0,10),true)} at ${a.stopped.slice(11,16)} IST. Final balances are frozen.`
         :a.current?'Pausing freezes lots and suspends plans. Resume before the open to keep pending plans.':'Rules changed. Start a new simulation to continue testing.'}</small>
       {!!a.stale.length&&<p className="amber">Last known prices retained for {a.stale.join(', ')}.{!a.stopped&&' New plans held until marks are current.'}</p>}
@@ -139,11 +142,11 @@ function Detail({a,index,busy,change,fail}:{a:Account;index:number;busy:boolean;
     {a.plans.length>0&&<Table title={`${a.active&&a.current?'Saved':'Suspended'} plans · ${date(a.plans[0].due,true)}`}
       columns={['Stock','Max qty','Trigger','Stop','Target','Reserved','Risk budget']}>
       {a.plans.map(p=><tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{cash(p.entry)}</td>
-        <td>{cash(p.stop)}</td><td>{cash(p.target)}</td><td>{cash(p.budget)}</td><td>{cash(p.risk)}</td></tr>)}
+        <td>{cash(p.stop)}</td><td>{cash(p.target)}<small>{active(c.exitRule,p)}</small></td><td>{cash(p.budget)}</td><td>{cash(p.risk)}</td></tr>)}
     </Table>}
     {lots.length>0&&<Table title={a.stopped?'Lots at stop':'Open simulated lots'} columns={['Stock','Entry date','Qty','Entry','Stop','Target','Mark','Sessions','Open P&L']}>
       {lots.map(l=><tr key={l.symbol}><td>{l.symbol}</td><td>{date(l.start,true)}</td><td>{l.qty}</td><td>{cash(l.entry)}</td>
-        <td>{cash(l.stop)}</td><td>{cash(l.target)}</td><td>{cash(l.mark)} · {date(l.marked)}</td><td>{l.age}</td>
+        <td>{cash(l.stop)}</td><td>{cash(l.target)}<small>{active(c.exitRule,l)}</small></td><td>{cash(l.mark)} · {date(l.marked)}</td><td>{l.age} / {l.timeout??c.days}</td>
         <td>{cash((l.mark-l.entry)*l.qty-l.buyFee)}</td></tr>)}
     </Table>}
     <Table title="Activity · latest 50 events" columns={['Recorded (IST)','Event','Stock','Session','Qty','Price / trigger','Fees','Net P&L','Details']}>
@@ -152,7 +155,7 @@ function Detail({a,index,busy,change,fail}:{a:Account;index:number;busy:boolean;
         <td>{e.kind} {e.ambiguous&&<span className="tag amber">Ambiguous</span>}</td>
         <td>{e.symbol||'—'}</td><td>{e.due||e.day||'—'}</td><td>{e.qty??'—'}</td>
         <td>{e.entry||e.price?cash((e.entry??e.price)!):'—'}</td><td>{e.fee!=null?cash(e.fee):'—'}</td>
-        <td>{e.pnl!=null?cash(e.pnl):'—'}</td><td>{e.reason||'—'}</td></tr>)}
+        <td>{e.pnl!=null?cash(e.pnl):'—'}</td><td>{e.reason||'—'}{changeText(e)}{e.remaining!=null?` · ${e.remaining} left`:''}</td></tr>)}
     </Table>
   </>
 }

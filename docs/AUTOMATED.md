@@ -4,6 +4,8 @@
 
 ## Start a comparison
 
+Choose an [exit policy](EXITS.md) when creating each portfolio. The default remains Fixed 2R. Open lots show the current stop, target and any partial sale, extended deadline or pending momentum exit. The ledger records level changes and separate costs for each fill.
+
 1. Choose **Setup score**, Nifty 500 and your own limits. The form starts with ₹1,00,000, 0.5% risk per trade, 20% per stock, five holdings, seven sessions, 5 basis points of slippage per side and zero brokerage. These are examples.
 2. Choose **New portfolio** and select **Broad score** with the same limits to compare the two on future sessions. Each gets its own cash. Settings and rule versions are fixed. A changed rule version locks the old account for inspection. Start a new one to use the new rules.
 3. Leave the server running with **Auto-scan** on, or run a manual closing scan. The browser can be closed. The first eligible published close for a date is final for this simulation. A later repair, restart or second scan cannot repeat or change that date’s fills.
