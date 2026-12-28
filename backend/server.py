@@ -12,11 +12,13 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
+from . import portfolio
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
 JOURNAL = m.DATA / "desk.json"
 lock = threading.RLock()
+comparison_lock = threading.Lock()
 status = {"running": False, "error": "", "intradayError": "", "job": "", "rev": 0}
 
 
@@ -224,6 +226,8 @@ def dashboard():
 
 
 def read_api(path, symbol=""):
+    if path == "/api/strategies":
+        return portfolio.options()
     if path == "/api/desk":
         return dashboard()
     if path == "/api/status":
@@ -241,6 +245,12 @@ def read_api(path, symbol=""):
 
 def write_api(path, p):
     check(isinstance(p, dict))
+    if path == "/api/compare":
+        check(comparison_lock.acquire(blocking=False), "A comparison is running. Try again shortly.")
+        try:
+            return portfolio.compare(m.snapshot(), p)
+        finally:
+            comparison_lock.release()
     if path == "/api/scan":
         job = p.get("job", "close")
         check(job in ("close", "full"))
@@ -287,8 +297,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"mode": "local"})
         try:
             self.reply(read_api(path.path, parse_qs(path.query).get("symbol", [""])[0]))
-        except ValueError:
-            self.send_error(400)
+        except ValueError as exc:
+            self.reply({"error": str(exc)}, 400)
         except LookupError:
             self.send_error(404)
 

@@ -14,6 +14,7 @@
 !backend/__init__.py
 !backend/server.py
 !backend/market.py
+!backend/portfolio.py
 !backend/production.py
 !backend/manage.py
 !backend/requirements.txt

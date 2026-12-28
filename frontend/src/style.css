@@ -241,6 +241,41 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 .test{padding:24px}
 .test fieldset{display:grid;grid-template-columns:repeat(4,1fr) auto;align-items:end;gap:14px;padding:0;margin:0;border:0;min-width:0}
 .test p+p{margin-top:-10px}
+.backtest-mode{align-self:flex-start}
+.comparison{grid-template-columns:minmax(0,1fr)}
+.test.comparison fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}
+.test.comparison .strategy-pair{grid-template-columns:2fr 2fr 1.35fr;align-items:start}
+.comparison label small{font-weight:420}
+.comparison summary{cursor:pointer;color:var(--purple);font-size:13px;font-weight:560}
+.comparison details[open]{display:grid;gap:15px}
+.comparison details fieldset{margin:16px 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.compare-action{display:flex;align-items:center;justify-content:space-between;gap:20px;border-top:1px solid var(--border);padding-top:16px}
+.compare-action p{max-width:610px}
+.report-nav,.report .section-head,.equity .flex{flex-wrap:wrap}
+.report .section-head{gap:8px;padding-block:12px}
+.report td{height:42px}
+.report .compare-table :is(th,td):not(:first-child){text-align:right}
+.compare-table tr>:first-child{position:sticky;left:0;background:#f9fafe;border-right:1px solid var(--border)}
+.equity{padding:0 23px 18px;font-size:12px;color:#555d75}
+.equity .flex{column-gap:20px}
+.equity-plot{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;margin-top:10px}
+.equity-plot .flex{grid-column:2}
+.equity-scale{display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--muted);font-size:11px;line-height:20px}
+.equity svg{display:block;cursor:crosshair}
+.equity i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+@media(max-width:850px){
+  .test.comparison fieldset,.test.comparison .strategy-pair{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .compare-action{align-items:stretch;flex-direction:column;gap:12px}
+  .comparison .strategy-pair label:last-child{grid-column:1/-1}
+}
+@media(max-width:539px){
+  .backtest-mode button,.report-nav .mode button{padding:0 8px}
+  .test.comparison .strategy-pair,.test.comparison details fieldset{grid-template-columns:minmax(0,1fr)}
+  .comparison label{font-size:12px}
+  .report td,.report th{font-size:12px;padding:0 9px}
+  .compare-table th:first-child{white-space:normal;max-width:126px}
+  .equity{padding:0 15px 14px}
+}
 .toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);z-index:10;max-width:90%;color:white;background:#222436;padding:13px 22px;border-radius:10px;font-size:13px;box-shadow:0 6px 22px #20213c24;pointer-events:none}
 .spin{animation:rotate 1s infinite linear}
 @keyframes rotate{to{transform:rotate(360deg)}}

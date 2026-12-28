@@ -2,6 +2,7 @@ import {useState,type FormEvent} from 'react'
 import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} from 'lucide-react'
 import {api,cash,date,num,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
+import {Comparison} from './comparison'
 
 export function Mode({paper,setPaper}:{paper:boolean;setPaper:(value:boolean)=>void}){
   return <div className="mode"><button className={!paper?'on':''} onClick={()=>setPaper(false)}>Actual</button>
@@ -130,6 +131,17 @@ export function Book({data,open,paper,go,journal}:Props&{journal:boolean}){
 type Results={start:string;end:string;winRate:number;mean:number;factor:number|null;
   trades:{symbol:string;start:string;end:string;entry:number;exit:number;reason:string;net:number}[]}
 export function Backtest({data}:{data:Data}){
+  const [compare,choose]=useState(true)
+  return <>
+    <div className="mode backtest-mode">
+      <button className={compare?'on':''} aria-pressed={compare} onClick={()=>choose(true)}>Compare portfolios</button>
+      <button className={!compare?'on':''} aria-pressed={!compare} onClick={()=>choose(false)}>Original backtest</button>
+    </div>
+    {compare?<Comparison close={data.market.date}/>:<Original data={data}/>}
+  </>
+}
+
+function Original({data}:{data:Data}){
   const [result,set]=useState<Results>()
   const [busy,running]=useState(false),[error,fail]=useState('')
   const [limit,more]=useState(30)
