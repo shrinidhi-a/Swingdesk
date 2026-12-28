@@ -12,7 +12,7 @@ SOURCES = [
     "backend/__init__.py", "backend/requirements.in", "backend/requirements.txt",
     "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py",
     "backend/refresh.py", "backend/replay.py", "tests/test_refresh.py",
-    "backend/news.py", "tests/test_news.py", "docs/NEWS.md",
+    "backend/news.py", "tests/test_news.py", "docs/NEWS.md", "frontend/src/news.tsx",
     "backend/forward.py", "tests/test_forward.py", "frontend/src/automated.tsx", "docs/AUTOMATED.md",
     "backend/shortlist.py", "tests/test_shortlist.py", "frontend/src/shortlist.tsx", "docs/SHORTLIST.md",
     "backend/portfolio.py", "tests/test_portfolio.py", "frontend/src/comparison.tsx", "docs/BACKTEST.md",

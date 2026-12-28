@@ -62,3 +62,16 @@ class NewsTests(unittest.TestCase):
         name, rows, status = news.collect("BSE")
         self.assertEqual((name, status, rows[0]["symbols"]), ("BSE", "Ready", ["INFY"]))
         self.assertFalse(news.collect("Stock:BSE")[1])
+
+    def test_preferences_and_marks_survive_refresh(self):
+        news.refresh(["INFY"], single=True)
+        row, = news.recent()
+        server.write_api("/api/news", {"read": [row["id"]]})
+        news.configure(dict(disabled=["Companies"], cadence="Manual only"))
+        self.assertFalse(news.scheduled(self.clock))
+        self.feed.reset_mock()
+        news.refresh(["INFY"], single=True)
+        self.feed.assert_not_called()
+        self.assertEqual(server.read_api("/api/news")["read"], [row["id"]])
+        with self.assertRaises(ValueError):
+            news.configure(dict(disabled=["unknown"], cadence="Manual only"))

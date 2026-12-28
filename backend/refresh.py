@@ -141,7 +141,8 @@ class Research:
         clock = m.now()
         stamp = self.stamps.get(symbol, "")
         checked = news.read()["health"].get("Stock:"+symbol, {}).get("at", "")
-        if symbol and checked < (clock-dt.timedelta(hours=1)).isoformat():
+        if (symbol and "Companies" not in news.read().get("disabled", []) and
+                news.read().get("cadence") != "Manual only" and checked < (clock-dt.timedelta(hours=1)).isoformat()):
             self.start("company", [symbol])
         rows = news.recent(symbol)
         if not symbol:
@@ -168,7 +169,7 @@ class Research:
             with ThreadPoolExecutor(2) as pool:
                 items = pool.map(lambda s: m.fundamentals(s, clock.date(), self.stamps.get(s, "")), names)
                 result["ratiosReady"] = sum(bool(item) for item in items)
-        if task in ("research", "news", "company"):
+        if task in ("research", "news", "company") and (manual or task == "company" or news.scheduled(clock)):
             result.update(news.refresh(names, single=task == "company"))
         return result
 

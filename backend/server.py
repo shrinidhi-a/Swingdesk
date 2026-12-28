@@ -362,7 +362,9 @@ def read_api(path, symbol=""):
         check(not symbol or symbol in m.UNIVERSE)
         archive = news.read()
         return dict(items=news.recent(symbol), health=archive["health"], updated=archive.get("updated"),
-                    shortlist=latest_symbols(), now=m.now().isoformat())
+                    shortlist=latest_symbols(), now=m.now().isoformat(), sources=news.SOURCES,
+                    read=archive.get("read", []), disabled=archive.get("disabled", []),
+                    cadence=archive.get("cadence", "All windows"))
     if path == "/api/shortlist":
         return daily_list(symbol)
     if path == "/api/automated":
@@ -418,6 +420,8 @@ def read_api(path, symbol=""):
 
 def write_api(path, p):
     check(isinstance(p, dict))
+    if path == "/api/news":
+        return news.configure(p)
     if path == "/api/shortlist":
         return daily_list(payload=p)
     if path == "/api/automated":

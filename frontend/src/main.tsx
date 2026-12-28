@@ -6,20 +6,21 @@ import './style.css'
 import {alerts,api,date,loadMarket,signed,tone,type Data,type Modal,type Save,type Status,type Personal} from './lib'
 import {Breadth,PriceChart} from './charts'
 import {MarketCondition} from './conditions'
-import {Detail,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
+import {Detail,PendingDetail,Scanner,StockSearch,type Props} from './research'
+import {Briefing,NewsPage,NewsProvider} from './news'
 import {Backtest,Book,Levels,Mode,Settings,TradeForm} from './trading'
 import {Access,SignOut} from './session'
 import {Automated} from './automated'
-import {ListChecks} from 'lucide-react'
+import {ListChecks,Newspaper} from 'lucide-react'
 import {Shortlist} from './shortlist'
 
 const sections=[
   [['Overview',LayoutGrid],['Shortlist',ListChecks],['Screener',ScanLine],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
-  [['Auto paper',Radar],['Backtest',FlaskConical],['Alerts',Bell]]
+  [['News',Newspaper],['Auto paper',Radar],['Backtest',FlaskConical],['Alerts',Bell]]
 ] as const
 const titles:Record<string,string>={
   Overview:'Market overview',Shortlist:'Daily shortlist',Screener:'Stock screener',Watchlist:'Watchlist',Portfolio:'Portfolio',
-  'Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios'
+  News:'News','Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios'
 }
 
 function Dialog({close,title,children}:{close:()=>void;title:string;children:ReactNode}){
@@ -48,7 +49,7 @@ function Sectors({data,go}:Props){
         <b className={tone(s.change)}>{signed(s.change)}</b></div>)}
       <button className="link" onClick={()=>go('Screener')}>Explore sectors <ArrowRight size={15}/></button>
     </section>
-    <section className="card"><Research revision={data.status.researchRev}/></section>
+    <Briefing go={go}/>
   </div>
 }
 function Feed({data,save,open}:Props){
@@ -168,7 +169,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
     (market.stocks.length!==data.symbols.length || market.failed.length>0)&&
       `Close: ${market.stocks.length}/${data.symbols.length} stocks scored. ${market.failed.length} feed requests failed. Scores need 51 sessions.`
   ].filter(Boolean).join(' ')
-  return <div className={'app '+(collapsed?'collapsed ':'')+(mobile?'mobile':'')}>
+  return <NewsProvider data={data}><div className={'app '+(collapsed?'collapsed ':'')+(mobile?'mobile':'')}>
     {mobile&&<div className="shade" onClick={()=>menu(false)}/>}
     <aside>
       <button className="brand" onClick={()=>go('Overview')}><img src="/mark.svg" width="35" height="35"/><span>Swingdesk</span></button>
@@ -219,6 +220,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         </>}
         {['Overview','Screener','Watchlist'].includes(page)&&<Scanner {...props} key={page} mode={page}/>}
         {page==='Overview'&&<Sectors {...props}/>}
+        {page==='News'&&<NewsPage {...props}/>}
         {book&&<Book {...props} journal={page==='Trade journal'}/>}
         {page==='Auto paper'&&<Automated data={data}/>}
         {page==='Shortlist'&&<Shortlist {...props}/>}
@@ -239,6 +241,6 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
       {pop&&<div className="toast" role="status">{pop}</div>}
     </Dialog>}
     {pop&&!modal&&<div className="toast" role="status">{pop}</div>}
-  </div>
+  </div></NewsProvider>
 }
 createRoot(document.getElementById('root')!).render(<Access>{account=><App {...account}/>}</Access>)

@@ -29,6 +29,7 @@ FEEDS = {
 OFFICIAL = {"NSE", "BSE", "RBI", "SEBI"}
 EXCHANGE = {"NSE", "BSE"}
 SLOTS = (450, 525, 550, 960, 1050, 1200, 1320)
+SOURCES = [*FEEDS, "Markets", "Global", "Companies"]
 
 
 def clean(value):
@@ -175,11 +176,13 @@ def collect(name):
 
 def refresh(names, single=False):
     previous = read()
-    feeds = [] if single else [*FEEDS, "Markets", "Global"]
+    disabled = previous.get("disabled", [])
+    feeds = [] if single else [s for s in SOURCES if s != "Companies" and s not in disabled]
     # Rotate large watchlists, bounded even if the entire index is bookmarked.
     companies = sorted(set(names) & m.UNIVERSE.keys(),
                        key=lambda s: (previous["health"].get("Stock:"+s, {}).get("at", ""), s))
-    feeds.extend("Stock:"+s for s in companies[:30])
+    if "Companies" not in disabled:
+        feeds.extend("Stock:"+s for s in companies[:30])
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(collect, feeds))
     with LOCK:
@@ -200,6 +203,32 @@ def refresh(names, single=False):
         ordered = sorted(items.values(), key=lambda x: x["published"], reverse=True)
         save(dict(state, items=ordered[:30000], health=health, updated=at if not single else state.get("updated")))
     return dict(newsReady=ready, news=len(feeds))
+
+
+def configure(payload):
+    with LOCK:
+        state = read()
+        if "read" in payload:
+            ids = payload["read"]
+            if not isinstance(ids, list) or len(ids) > 1500 or any(not isinstance(x, str) for x in ids):
+                raise ValueError("Invalid story IDs.")
+            keep = set(ids) | set(state.get("read", []))
+            state = dict(state, read=[x["id"] for x in state["items"] if x["id"] in keep])
+        else:
+            disabled, cadence = payload["disabled"], payload["cadence"]
+            if (not isinstance(disabled, list) or any(k not in SOURCES for k in disabled)
+                    or cadence not in ("All windows", "Morning & evening", "Manual only")):
+                raise ValueError("Invalid news preferences.")
+            state = dict(state, disabled=sorted(set(disabled)), cadence=cadence)
+        save(state)
+        return dict(read=state.get("read", []))
+
+
+def scheduled(clock):
+    cadence = read().get("cadence")
+    minute = clock.hour*60+clock.minute
+    return cadence != "Manual only" and (cadence != "Morning & evening" or
+            max((s for s in SLOTS if s <= minute), default=None) in (550, 1050))
 
 
 def unique(items):

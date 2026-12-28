@@ -3,6 +3,7 @@ import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} fro
 import {api,cash,date,num,replay,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
 import {Comparison} from './comparison'
+import {NewsSettings} from './news'
 
 export function Mode({paper,setPaper}:{paper:boolean;setPaper:(value:boolean)=>void}){
   return <div className="mode"><button className={!paper?'on':''} onClick={()=>setPaper(false)}>Actual</button>
@@ -65,6 +66,7 @@ export function Settings({data,save}:Props){
     <label className="toggle"><input type="checkbox" name="auto" defaultChecked={d.auto}/>Automatic scans</label>
     <p>On NSE trading days, check reports at 3:45 PM IST, look for a complete close from 4 PM and reconcile at 5 PM. Retry missing data at 6 and 7 PM. Manage orders with your broker.</p>
     <Health data={data}/>
+    <NewsSettings/>
     <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · NSE closing reports · Yahoo Finance daily history. Review corporate actions manually.</p>
     <p>Automatic scans check index lists on weekends. Research uses exchange, regulator and publisher feeds, Screener.in ratios and Google News searches by company for watched, held, shortlisted or viewed stocks. Journal records stay on this server. No broker access.</p></div>
     <button className="btn primary">Save settings</button>
