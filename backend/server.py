@@ -9,6 +9,7 @@ import uuid
 import webbrowser
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import nullcontext
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
@@ -21,6 +22,43 @@ lock = threading.RLock()
 comparison_lock = replay.worker.busy
 status = {"running": False, "error": "", "rev": 0}
 activity = {}
+scan_lock = threading.Lock()
+demo_scan_lock = threading.Lock()
+demo_worker = replay.Worker()
+
+
+class Workspace:
+    """Runtime state for a private member or a single demo visit."""
+    def __init__(self, directory, demo=None, cache=None):
+        self.directory = directory
+        self.demo = demo
+        self.status = dict(running=False, error="", rev=0)
+        self.activity = {}
+        self.research = refresh.Research()
+        self.worker = demo_worker if demo else replay.Worker()
+        self.view = None
+        self.cache = cache
+        self.observed = None
+        self.slots = {}
+
+
+def journal():
+    return m.personal()/"desk.json" if m.workspace.get() else JOURNAL
+
+
+def current_status():
+    account = m.workspace.get()
+    return account.status if account else status
+
+
+def research():
+    account = m.workspace.get()
+    return account.research if account else refresh.research
+
+
+def worker():
+    account = m.workspace.get()
+    return account.worker if account else replay.worker
 
 
 def default_state():
@@ -28,7 +66,8 @@ def default_state():
 
 
 def state():
-    return json.loads(JOURNAL.read_text()) if JOURNAL.exists() else default_state()
+    path = journal()
+    return json.loads(path.read_text()) if path.exists() else default_state()
 
 
 def check(condition, message="Invalid input"):
@@ -114,40 +153,64 @@ def save(action, payload):
         check(payload["rev"] == desk["rev"], "Data changed in another window. Refresh and try again.")
         update(desk, action, payload)
         desk["rev"] += 1
-        temp = JOURNAL.with_suffix(".tmp")
+        path = journal()
+        temp = path.with_suffix(".tmp")
         temp.write_text(json.dumps(desk))
-        temp.replace(JOURNAL)
-        status["rev"] += 1
+        temp.replace(path)
+        current_status()["rev"] += 1
+
+
+def publish_close():
+    if (m.personal() / forward.FILE).exists():
+        forward.process(market_view())
+    daily_list(publish=True)
 
 
 def perform_scan(mode="close"):
+    account = m.workspace.get()
+    progress = account.activity if account else activity
+    current = current_status()
     error = ""
     try:
         result = m.scan(mode)
         if result:
             if result.get("provisional"):
-                activity["probe"] = result
+                progress["probe"] = result
             else:
-                activity.pop("probe", None)
-                current = market_view()
-                if (m.DATA / forward.FILE).exists():
-                    forward.process(current)
-                daily_list(publish=True)
+                progress.pop("probe", None)
+                publish_close()
     except Exception as exc:
         error = str(exc)
     finally:
         with lock:
-            activity.pop("task", None)
-            status.update(error=error, running=False, rev=status["rev"]+1)
+            progress.pop("task", None)
+            current.update(error=error, running=False, rev=current["rev"]+1)
 
 
 def start_scan(mode="close"):
+    account = m.workspace.get()
+    gate = demo_scan_lock if account and account.demo else scan_lock
+    current = current_status()
+    progress = account.activity if account else activity
+
+    def run():
+        try:
+            perform_scan(mode)
+        finally:
+            gate.release()
+
     with lock:
-        if status["running"]:
+        if current["running"] or not gate.acquire(blocking=False):
             return False
-        status["running"] = True
-        activity["task"] = mode
-        threading.Thread(target=perform_scan, args=(mode,), daemon=True).start()
+        current["running"] = True
+        progress["task"] = mode
+        try:
+            m.spawn(run)
+        except BaseException:
+            current["running"] = False
+            progress.pop("task", None)
+            gate.release()
+            raise
         return True
 
 
@@ -178,7 +241,25 @@ def latest_symbols():
                  if item["id"] == archive.get("latest")), [])
 
 
-def scheduler():
+def follow_close(account, clock):
+    """Apply the shared close inside each user's workspace, even after a restart."""
+    with m.using(account):
+        desk = state()
+        version = replay.inputs()[3]
+        if version != account.observed and (desk["auto"] or account.observed is None):
+            snapshot = m.snapshot()
+            if snapshot.get("quotes") and snapshot["date"] >= m.expected_close(clock):
+                publish_close()
+                account.status["rev"] += 1
+            account.observed = version
+        if desk["auto"]:
+            task, slot = refresh.research_slot(clock)
+            if task and account.slots.get(task) != slot and account.research.start(task, tracked(desk)):
+                account.slots[task] = slot
+        return desk["auto"]
+
+
+def scheduler(accounts=(), visitors=None):
     last = {}
     calendar_hour = None
     recovered = False
@@ -195,7 +276,15 @@ def scheduler():
                 snapshot = m.snapshot()
                 if snapshot.get("quotes") and snapshot["date"] >= m.expected_close(clock):
                     daily_list(publish=True)
-            if desk["auto"]:
+            enabled = desk["auto"]
+            for account in [*accounts, *(visitors() if visitors else ())]:
+                try:
+                    auto = follow_close(account, clock)
+                    if not account.demo:
+                        enabled |= auto
+                except Exception as exc:
+                    account.status["error"] = str(exc)
+            if enabled:
                 if calendar_hour != hour:
                     calendar_hour = hour
                     m.refresh_calendar()
@@ -214,6 +303,7 @@ def scheduler():
                         last[key] = slot
                         if mode in ("close", "repair"):
                             last["closing"] = m.expected_close(clock)
+            if desk["auto"]:
                 task, slot = refresh.research_slot(clock)
                 if task and last.get(task) != slot and refresh.research.start(task, tracked(desk)):
                     last[task] = slot
@@ -270,14 +360,23 @@ view = None
 
 def market_view():
     global view
-    with view_lock:
+    account = m.workspace.get()
+    # Demo visits share a read-only view of prices, never journals or research.
+    owner = m.using(account.cache) if account and account.cache else nullcontext()
+    account = account.cache if account and account.cache else account
+    with owner, view_lock:
         version = replay.inputs()
         info = m.snapshot()
         expected = max(m.expected_close(m.now()), info.get("date", ""))
-        if (view is None or (view.info is not info and (view.info or info))
-                or view.version != version or view.expected != expected):
-            view = MarketView(info, expected, version)
-        return view
+        cached = account.view if account else view
+        if (cached is None or (cached.info is not info and (cached.info or info))
+                or cached.version != version or cached.expected != expected):
+            cached = MarketView(info, expected, version)
+            if account:
+                account.view = cached
+            else:
+                view = cached
+        return cached
 
 
 def books(desk):
@@ -298,7 +397,7 @@ def dashboard():
     current = market_view()
     with lock:
         desk = state()
-        return dict(desk=desk, **books(desk), market=current.market, status=status.copy(),
+        return dict(desk=desk, **books(desk), market=current.market, status=current_status().copy(),
                     symbols=sorted(m.UNIVERSE), today=m.now().date().isoformat(),
                     expected=current.expected,
                     companies={s: dict(symbol=s, name=name, sector=sector, size=m.SIZES[s])
@@ -311,13 +410,14 @@ def data_health():
     clock = m.now()
     stocks = current.details.values()
     dated = sum(bool(s.get("broad") and "fundamentals" not in s["broad"]["missing"]) for s in stocks)
-    with refresh.research.lock:
-        research = refresh.research.health.copy()
+    account = m.workspace.get()
+    with research().lock:
+        checks = research().health.copy()
     return dict(date=info.get("date"), expected=current.expected, scanned=info.get("scanned"),
                 duration=info.get("duration"), refresh=info.get("refresh"), failed=info.get("failed", []),
-                total=len(m.UNIVERSE), scored=len(stocks), dated=dated, research=research,
+                total=len(m.UNIVERSE), scored=len(stocks), dated=dated, research=checks,
                 next=refresh.next_scan(clock, info) if state()["auto"] else None,
-                **activity, **status)
+                **(account.activity if account else activity), **current_status())
 
 
 def daily_list(selected="", payload=None, publish=False):
@@ -344,7 +444,7 @@ def daily_list(selected="", payload=None, publish=False):
             shortlist.save(archive, config, result, clock)
             if publish:
                 return
-            status["rev"] += 1
+            current_status()["rev"] += 1
         history = [dict(id=item["id"], day=item["day"], saved=item["saved"],
                         strategy=item["config"]["strategy"], count=len(item["plans"]))
                    for item in reversed(archive["lists"])]
@@ -390,10 +490,10 @@ def read_api(path, symbol="", at=""):
     if path == "/api/status":
         clock = m.now()
         current = market_view()
-        return dict(status, today=clock.date().isoformat(), expected=current.expected,
+        return dict(current_status(), today=clock.date().isoformat(), expected=current.expected,
                     afterOpen=(clock.hour, clock.minute) >= (9, 15),
-                    marketRev=current.id, deskRev=state()["rev"], researchRev=refresh.research.revision,
-                    researching=refresh.research.busy)
+                    marketRev=current.id, deskRev=state()["rev"], researchRev=research().revision,
+                    researching=research().busy)
     if path == "/api/data-health":
         return data_health()
     if path == "/api/portfolio":
@@ -422,13 +522,13 @@ def read_api(path, symbol="", at=""):
         return dict(marketRev=current.id, stock=current.details[symbol],
                     history=current.info["quotes"][symbol][-253:])
     if path == "/api/run":
-        return replay.worker.get(symbol)
+        return worker().get(symbol)
     if path == "/api/history":
         check(symbol in m.UNIVERSE)
         return m.snapshot().get("quotes", {}).get(symbol, [])[-253:]
     if path == "/api/research":
         check(not symbol or symbol in m.UNIVERSE)
-        return refresh.research.read(symbol)
+        return research().read(symbol)
     raise LookupError("Unknown route")
 
 
@@ -441,24 +541,25 @@ def write_api(path, p):
     if path == "/api/automated":
         result = forward.change(p, market_view())
         with lock:
-            status["rev"] += 1
+            current_status()["rev"] += 1
         return result
     if path == "/api/compare":
-        return replay.worker.run("compare", portfolio.settings(p), p.get("background") is True)
+        return worker().run("compare", portfolio.settings(p), p.get("background") is True)
     if path == "/api/scan":
         check(not p or p in ({"job": "close"}, {"job": "repair"}), "Only closing scans are supported.")
-        start_scan(p.get("job", "close"))
-        return status.copy()
+        started = start_scan(p.get("job", "close"))
+        check(started or current_status()["running"], "Another scan is running. Try again shortly.")
+        return current_status().copy()
     if path == "/api/refresh":
         check(p.get("task") in ("fundamentals", "news", "reference"))
-        check(refresh.research.start(p["task"], tracked(state()), True), "Research refresh in progress.")
+        check(research().start(p["task"], tracked(state()), True), "Research refresh in progress.")
         return dict(researching=True)
     if path == "/api/backtest":
         check(p["symbol"] in m.UNIVERSE or p["symbol"] in m.GROUPS or p["symbol"] == "All")
         check(type(p["days"]) is int and 1 <= p["days"] <= 30)
         params = dict(symbol=p["symbol"], threshold=number(p["threshold"], 65, 100),
                       days=p["days"], cost=number(p["cost"], 0, 10))
-        return replay.worker.run("backtest", params, p.get("background") is True)
+        return worker().run("backtest", params, p.get("background") is True)
     check(path in {"/api/settings", "/api/read", "/api/remove", "/api/levels", "/api/watch", "/api/fill"})
     action = path.removeprefix("/api/")
     with lock:

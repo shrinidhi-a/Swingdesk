@@ -33,7 +33,7 @@ for profile in PROFILES.values():
 
 def filings():
     """Optional point-in-time snapshots, sorted by the instant of public release."""
-    path = m.DATA / "fundamentals.json"
+    path = m.personal() / "fundamentals.json"
     try:
         if not path.exists():
             return {}

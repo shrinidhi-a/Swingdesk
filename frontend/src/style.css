@@ -256,6 +256,11 @@ main.login{min-height:100dvh;justify-content:center;align-items:center;max-width
 .login-field input{padding:10px 42px;height:44px;font-size:16px}
 .login-field button{position:absolute;right:5px}
 .login .btn{height:44px;font-size:14px;margin-top:3px}
+.try-demo{border-top:1px solid #e6e6f0;padding-top:17px;text-align:center}
+.try-demo .btn{width:100%;color:var(--purple)}
+.try-demo p{font-size:13px;line-height:1.5;margin-top:10px}
+.banner.demo-notice{display:block;line-height:1.5;padding:10px 14px}
+.demo-notice strong{margin-right:6px}
 @media(max-width:650px){.header-right:has([title="Sign out"]) .avatar{display:none}}
 .alert-row,.result{padding:20px 24px;width:100%;white-space:normal;text-align:left;border-top:1px solid #eff0f5;gap:20px}
 .alert-row>div{flex:1}

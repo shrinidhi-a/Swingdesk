@@ -7,6 +7,7 @@ import secrets
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 
 from argon2.exceptions import VerifyMismatchError
 from cryptography.fernet import Fernet
@@ -15,11 +16,38 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import send_from_directory
 from werkzeug.wrappers import Request, Response
 
-from . import manage, market, server
+from . import demo, manage, market, server
 
 COOKIE = "__Host-swingdesk"
 SESSION_SECONDS = 12 * 3600
+DEMO_SECONDS = 3600
+MAX_VISITS = 24
 MAX_BODY = 65536
+
+
+@dataclass
+class Session:
+    username: str
+    workspace: server.Workspace | None
+    expires: float
+    # A non-secret tab binding. A replaced cookie must not silently redirect
+    # the old tab's saves or polling requests into another workspace.
+    binding: str = field(default_factory=lambda: secrets.token_hex(16))
+    writes: deque = field(default_factory=deque)
+
+    @property
+    def visitor(self):
+        return bool(self.workspace and self.workspace.demo)
+
+
+def limited(history, count, seconds):
+    now = time.monotonic()
+    while history and history[0] <= now-seconds:
+        history.popleft()
+    if len(history) >= count:
+        return True
+    history.append(now)
+    return False
 
 
 def reply(body, code=200):
@@ -46,17 +74,87 @@ class Application:
         self.password_hash = account["hash"]
         if not self.username or not self.password_hash.startswith("$argon2id$"):
             raise ValueError("Invalid Swingdesk account.")
+        self.hashes = {self.username: self.password_hash}
+        self.members = {}
+        for name, digest in account.get("members", {}).items():
+            manage.check_name(name)
+            directory = market.DATA/"members"/name
+            if (name.lower() in {u.lower() for u in self.hashes} or not digest.startswith("$argon2id$")
+                    or directory.is_symlink() or not (directory/"desk.json").is_file()):
+                raise ValueError("Invalid member account or missing journal.")
+            self.hashes[name] = digest
+            self.members[name] = server.Workspace(directory)
+        self.demo = demo.Demo() if account.get("demo") is True else None
         self.sessions = {}
         self.failures = deque()
         self.mutex = threading.Lock()
         self.verifying = threading.Lock()
+        self.starts = deque()
+        self.jobs = {}
 
-    def login(self, body):
+    def describe(self, session=None):
+        data = dict(mode="hosted", username=session.username if session else None,
+                    demoAvailable=bool(self.demo))
+        if session:
+            data.update(binding=session.binding, demo=session.visitor)
+        return reply(data)
+
+    def prune(self):
+        now = time.monotonic()
+        for token, session in list(self.sessions.items()):
+            if session.expires <= now:
+                del self.sessions[token]
+
+    def visitors(self):
+        if self.demo:
+            self.demo.refresh()
+        with self.mutex:
+            self.prune()
+            return [s.workspace for s in self.sessions.values() if s.visitor]
+
+    def issue(self, username, workspace, previous):
+        token = secrets.token_urlsafe(32)
+        with self.mutex:
+            self.prune()
+            visitor = workspace and workspace.demo
+            ttl = DEMO_SECONDS if visitor else SESSION_SECONDS
+            if visitor and previous in self.sessions:
+                return error("Sign out before starting a demo.", 409)
+            self.sessions.pop(previous, None)
+            active = [k for k, s in self.sessions.items() if s.username == username]
+            if visitor and len(active) >= MAX_VISITS:
+                return error("All demo spaces are in use. Please try again later.", 429)
+            if not visitor and len(active) >= 16:
+                self.sessions.pop(active[0])
+            session = Session(username, workspace, time.monotonic()+ttl)
+            self.sessions[token] = session
+        response = self.describe(session)
+        response.set_cookie(COOKIE, token, max_age=ttl, secure=True, httponly=True,
+                            samesite="Strict", path="/")
+        return response
+
+    def try_demo(self, previous):
+        if not self.demo:
+            return error("Demo unavailable.", 404)
+        with self.mutex:
+            self.prune()
+            if previous in self.sessions:
+                return error("Sign out before starting a demo.", 409)
+            if (sum(s.visitor for s in self.sessions.values()) >= MAX_VISITS
+                    or limited(self.starts, 12, 60)):
+                return error("The demo is busy. Please try again later.", 429)
+        workspace = self.demo.visit()
+        response = self.issue("Demo", workspace, previous)
+        if response.status_code != 200:
+            workspace.temp.cleanup()
+        return response
+
+    def login(self, body, previous=None):
         username = body.get("username")
         password = body.get("password")
         if not isinstance(username, str) or not isinstance(password, str) or len(password) > 256:
             return error("Invalid login.", 400)
-        # One owner account. Bound concurrent password work and failed attempts
+        # Bound concurrent password work and failed attempts
         # globally; never rely on client-provided forwarding headers for limits.
         if not self.verifying.acquire(blocking=False):
             return error("A sign-in is in progress. Try again shortly.", 429)
@@ -69,22 +167,14 @@ class Application:
                 response.headers["Retry-After"] = "300"
                 return response
             try:
-                verified = manage.HASHER.verify(self.password_hash, password)
+                verified = manage.HASHER.verify(self.hashes.get(username, self.password_hash), password)
             except VerifyMismatchError:
                 verified = False
-            if not verified or not secrets.compare_digest(self.username.encode(), username.encode()):
+            if not verified or username not in self.hashes:
                 self.failures.append(clock)
                 return error("Incorrect username or password.", 401)
             self.failures.clear()
-            token = secrets.token_urlsafe(32)
-            with self.mutex:
-                if len(self.sessions) >= 16:
-                    self.sessions.pop(next(iter(self.sessions)))
-                self.sessions[token] = clock + SESSION_SECONDS
-            response = reply({"mode": "hosted", "username": self.username})
-            response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, secure=True, httponly=True,
-                                samesite="Strict", path="/")
-            return response
+            return self.issue(username, self.members.get(username), previous)
         finally:
             self.verifying.release()
 
@@ -104,6 +194,7 @@ class Application:
                 return error("Not found.", 404)
             return send_from_directory(market.DIST, path.lstrip("/") or "index.html",
                                        req.environ, conditional=False)
+        token = req.cookies.get(COOKIE)
         if req.method == "POST":
             if req.headers.get("Origin") != self.origin or req.mimetype != "application/json":
                 return error("Invalid request origin or content type.", 403)
@@ -112,24 +203,36 @@ class Application:
             if not isinstance(body, dict):
                 return error("Expected a JSON object.", 400)
             if path == "/api/login":
-                return self.login(body)
-        token = req.cookies.get(COOKIE)
+                return self.login(body, token)
+            if path == "/api/demo":
+                return self.try_demo(token)
         with self.mutex:
-            valid = self.sessions.get(token, 0) > time.monotonic()
-            if not valid or (req.method == "POST" and path == "/api/logout"):
+            self.prune()
+            session = self.sessions.get(token)
+            if req.method == "GET" and path == "/api/session":
+                return self.describe(session)
+            binding = req.headers.get("X-Swingdesk-Session")
+            if session and (binding or self.demo or self.members) and binding != session.binding:
+                return error("Session changed. Reload to continue.", 401)
+            if req.method == "POST" and path == "/api/logout":
                 self.sessions.pop(token, None)
-        if req.method == "POST" and path == "/api/logout":
-            response = reply({"mode": "hosted"})
-            response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Strict", path="/")
-            return response
-        if req.method == "GET" and path == "/api/session":
-            return reply({"mode": "hosted", "username": self.username if valid else None})
-        if not valid:
+                response = self.describe()
+                response.delete_cookie(COOKIE, secure=True, httponly=True, samesite="Strict", path="/")
+                return response
+            if session and session.visitor:
+                if req.method == "POST" and limited(session.writes, 60, 60):
+                    return error("Too many demo edits. Try again in a minute.", 429)
+                limits = {"/api/scan": 2, "/api/refresh": 8, "/api/research": 60,
+                          "/api/backtest": 12, "/api/compare": 12}
+                if path in limits and limited(self.jobs.setdefault(path, deque()), limits[path], 60):
+                    return error("Demo limit reached. Try again in a minute.", 429)
+        if not session:
             return error("Sign in to continue.", 401)
         try:
-            if req.method == "POST":
-                return reply(server.write_api(path, body))
-            return reply(server.read_api(path, req.args.get("symbol", ""), req.args.get("at", "")))
+            with market.using(session.workspace):
+                if req.method == "POST":
+                    return reply(server.write_api(path, body))
+                return reply(server.read_api(path, req.args.get("symbol", ""), req.args.get("at", "")))
         except (TypeError, KeyError, ValueError, OverflowError) as exc:
             return error(str(exc) if type(exc) is ValueError else "Invalid request.", 400)
         except LookupError:
@@ -161,8 +264,8 @@ def main():
     Fernet(manage.KEY.read_bytes())
     app = Application(os.environ.get("SWING_DOMAIN", ""), json.loads(manage.ACCOUNT.read_bytes()),
                       proxy_ip=os.environ.get("SWING_PROXY_IP"))
-    for job in (server.scheduler, manage.backup_loop):
-        threading.Thread(target=job, daemon=True).start()
+    market.spawn(server.scheduler, tuple(app.members.values()), app.visitors)
+    market.spawn(manage.backup_loop)
     serve(app, host=os.environ.get("SWING_BIND", "0.0.0.0"), port=8765, threads=6, channel_timeout=45,
           max_request_body_size=MAX_BODY, max_request_header_size=16384, ident="Swingdesk")
 

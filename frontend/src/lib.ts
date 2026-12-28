@@ -50,12 +50,21 @@ export const match = (r:Company,text:string)=>(r.symbol+' '+r.name).toLowerCase(
 export const universes = [500,200,100,50]
 export const sum = <T,>(rows:T[],value:(r:T)=>number) => rows.reduce((n,r)=>n+value(r),0)
 
+let binding=''
 export async function api<T>(path:string, payload?:object):Promise<T>{
-  const response=await fetch('/api/'+path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
-  if(response.status===401&&path!=='login')window.dispatchEvent(new Event('swingdesk:expired'))
+  const sent=binding
+  const headers=new Headers()
+  if(sent)headers.set('X-Swingdesk-Session',sent)
+  if(payload)headers.set('Content-Type','application/json')
+  const response=await fetch('/api/'+path,{headers,method:payload?'POST':'GET',body:JSON.stringify(payload)})
+  if(response.status===401&&path!=='login'&&sent===binding){
+    binding=''
+    window.dispatchEvent(new Event('swingdesk:expired'))
+  }
   if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Unable to reach Swingdesk.')
   const body=await response.json()
   if(!response.ok)throw Error(body.error)
+  if(['session','login','demo','logout'].includes(path))binding=body.binding||''
   return body
 }
 

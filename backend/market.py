@@ -16,6 +16,8 @@ import urllib.parse
 import urllib.request
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -33,6 +35,41 @@ GROUPS = {f"Nifty {n}": [s for s in UNIVERSE if SIZES[s] <= n] for n in (50, 100
 INDICES = {"NIFTY 50": "^NSEI", "NIFTY BANK": "^NSEBANK", "NIFTY IT": "^CNXIT", "INDIA VIX": "^INDIAVIX"}
 SNAPSHOT = DATA / "market.json"
 CALENDAR = DATA / "holidays.json"
+
+# Only the public exchange data is common. The local app and original hosted
+# owner retain the existing paths. A request can never select a directory.
+workspace = ContextVar("workspace", default=None)
+
+
+@contextmanager
+def using(account):
+    token = workspace.set(account)
+    try:
+        yield
+    finally:
+        workspace.reset(token)
+
+
+def personal():
+    account = workspace.get()
+    return account.directory if account else DATA
+
+
+def spawn(fn, *args):
+    """Carry the authenticated workspace into jobs after the request ends."""
+    threading.Thread(target=copy_context().run, args=(fn, *args), daemon=True).start()
+
+
+def market_file(writing=False):
+    account = workspace.get()
+    if account:
+        # Manual scans never publish a close into another user's book.
+        # All demo visits can reuse the same public prices.
+        path = (account.demo or account.directory) / "market.json"
+        if writing or (path.exists() and (not SNAPSHOT.exists() or
+                                         path.stat().st_mtime_ns > SNAPSHOT.stat().st_mtime_ns)):
+            return path
+    return SNAPSHOT
 
 
 def now():
@@ -128,7 +165,7 @@ def candles(symbol, limit, span="2y"):
     return [rows[d] for d in sorted(rows)]
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=2)
 def _read_snapshot(path, modified, inode):
     return json.loads(path.read_bytes())
 
@@ -136,10 +173,11 @@ def _read_snapshot(path, modified, inode):
 def snapshot():
     """Share immutable bars across dashboard requests until the atomic rename."""
     try:
-        stat = SNAPSHOT.stat()
+        path = market_file()
+        stat = path.stat()
     except FileNotFoundError:
         return {}
-    return _read_snapshot(SNAPSHOT, stat.st_mtime_ns, stat.st_ino)
+    return _read_snapshot(path, stat.st_mtime_ns, stat.st_ino)
 
 
 def collect(symbols, load):
@@ -390,10 +428,11 @@ def scan(mode="close"):
                 universe=len(UNIVERSE), duration=round(time.monotonic()-started, 2), officialDays=confirmed,
                 refresh=dict(mode=mode, official=count, requested=len(targets), history=len(missing),
                              reports=len(requests), historyFailures=len(history_failed)))
-    temp = SNAPSHOT.with_suffix(".tmp")
+    target = market_file(writing=True)
+    temp = target.with_suffix(".tmp")
     with temp.open("w") as file:
         json.dump(info, file, separators=(",", ":"), allow_nan=False)
-    temp.replace(SNAPSHOT)
+    temp.replace(target)
     return info
 
 

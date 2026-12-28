@@ -24,5 +24,6 @@
 !backend/conditions.py
 !backend/scoring.py
 !backend/production.py
+!backend/demo.py
 !backend/manage.py
 !backend/requirements.txt

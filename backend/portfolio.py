@@ -64,7 +64,7 @@ def day(value):
 
 def sources():
     """Optional, operator-provided point-in-time inputs. Never use current fundamentals."""
-    path = m.DATA / "backtest-inputs.json"
+    path = m.personal() / "backtest-inputs.json"
     if not path.exists():
         return {}, {}
     try:

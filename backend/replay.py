@@ -9,7 +9,7 @@ from . import conditions, market as m, news, portfolio, scoring
 
 def inputs():
     versions = []
-    for path in (m.SNAPSHOT, m.DATA/"fundamentals.json", m.DATA/"backtest-inputs.json"):
+    for path in (m.market_file(), m.personal()/"fundamentals.json", m.personal()/"backtest-inputs.json"):
         try:
             stat = path.stat()
             versions.append((stat.st_ino, stat.st_mtime_ns, stat.st_size))
@@ -29,7 +29,7 @@ class Worker:
     def get(self, ticket):
         with self.lock:
             job = self.jobs.get(ticket)
-            if not job or job["version"] != inputs():
+            if not job or job["scope"] != m.personal() or job["version"] != inputs():
                 raise ValueError("Market data changed or run expired. Run the test again.")
             return job["response"].copy()
 
@@ -42,7 +42,7 @@ class Worker:
                news.fingerprint(observations) if observations is not None else None)
         with self.lock:
             for ticket, job in list(self.jobs.items()):
-                if job["version"] == version and job["key"] == key:
+                if job["scope"] == m.personal() and job["version"] == version and job["key"] == key:
                     if "result" in job["response"]:
                         self.jobs.move_to_end(ticket)
                         return dict(job["response"], cached=True) if background else job["response"]["result"]
@@ -58,7 +58,7 @@ class Worker:
                 self.jobs.popitem(last=False)
             ticket = uuid.uuid4().hex
             response = dict(ticket=ticket, label="Preparing data", progress=1)
-            self.jobs[ticket] = dict(version=version, key=key, response=response)
+            self.jobs[ticket] = dict(scope=m.personal(), version=version, key=key, response=response)
 
         def progress(label, value):
             with self.lock:
@@ -91,7 +91,7 @@ class Worker:
 
         if not background:
             return work()
-        threading.Thread(target=work, daemon=True).start()
+        m.spawn(work)
         return self.get(ticket)
 
 

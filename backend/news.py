@@ -129,13 +129,13 @@ def fetch_feed(name):
         dict(q=query+" when:7d", hl="en-IN", gl="IN", ceid="IN:en")))
 
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=3)
 def _read(path, version):
     return json.loads(path.read_bytes())
 
 
 def read():
-    path = m.DATA/FILE
+    path = m.personal()/FILE
     try:
         stat = path.stat()
         return _read(path, (stat.st_ino, stat.st_mtime_ns))
@@ -163,11 +163,11 @@ def validate(state):
 
 
 def save(state):
-    with tempfile.NamedTemporaryFile(dir=m.DATA, delete=False) as file:
+    with tempfile.NamedTemporaryFile(dir=m.personal(), delete=False) as file:
         try:
             file.write(json.dumps(state, separators=(",", ":"), allow_nan=False).encode())
             file.close()
-            Path(file.name).replace(m.DATA/FILE)
+            Path(file.name).replace(m.personal()/FILE)
         finally:
             Path(file.name).unlink(missing_ok=True)
 

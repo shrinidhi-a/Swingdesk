@@ -28,7 +28,7 @@ def current_version(config):
 
 
 def read():
-    path = m.DATA / FILE
+    path = m.personal() / FILE
     return json.loads(path.read_bytes()) if path.exists() else {"rev": 0, "accounts": []}
 
 
@@ -124,13 +124,13 @@ def validate(state):
 def save(state):
     validate(state)
     state["rev"] += 1
-    with tempfile.NamedTemporaryFile(dir=m.DATA, delete=False) as f:
+    with tempfile.NamedTemporaryFile(dir=m.personal(), delete=False) as f:
         try:
             f.write(json.dumps(state, allow_nan=False, separators=(",", ":")).encode())
             f.flush()
             os.fsync(f.fileno())
             f.close()
-            os.replace(f.name, m.DATA / FILE)
+            os.replace(f.name, m.personal() / FILE)
         finally:
             if os.path.exists(f.name):
                 os.unlink(f.name)

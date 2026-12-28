@@ -267,7 +267,7 @@ def fingerprint(result):
 
 
 def read():
-    path = m.DATA/FILE
+    path = m.personal()/FILE
     return json.loads(path.read_bytes()) if path.exists() else dict(rev=0, config=DEFAULT, lists=[])
 
 
@@ -299,12 +299,12 @@ def save(state, config, result, clock):
     if changed:
         state.update(config=config, rev=state["rev"]+1)
         validate(state)
-        with tempfile.NamedTemporaryFile(dir=m.DATA, delete=False) as file:
+        with tempfile.NamedTemporaryFile(dir=m.personal(), delete=False) as file:
             temp = Path(file.name)
             try:
                 file.write(json.dumps(state, allow_nan=False, separators=(",", ":")).encode())
                 file.close()
-                temp.replace(m.DATA/FILE)
+                temp.replace(m.personal()/FILE)
             finally:
                 temp.unlink(missing_ok=True)
 

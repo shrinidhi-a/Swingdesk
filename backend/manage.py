@@ -22,6 +22,7 @@ ACCOUNT = m.DATA / "account.json"
 KEY = m.DATA / "backup.key"
 BACKUPS = Path(os.environ.get("SWING_BACKUP_DIR", m.ROOT / ".backups"))
 FILES = ("desk.json", "market.json", "holidays.json", forward.FILE, shortlist.FILE, news.FILE)
+PERSONAL = ("desk.json", forward.FILE, shortlist.FILE, news.FILE, "fundamentals.json", "backtest-inputs.json", "market.json")
 HASHER = PasswordHasher()
 RETENTION = 30
 
@@ -39,24 +40,84 @@ def atomic(path, contents):
             temp.unlink(missing_ok=True)
 
 
-def account(username, password, reset=False):
+def check_name(username):
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,64}", username):
         raise ValueError("Use 3–64 letters, digits, underscores, dots or dashes for the username.")
+
+
+def account(username, password, reset=False, member=False):
+    check_name(username)
     if not 14 <= len(password) <= 256 or not password.strip():
         raise ValueError("Use a password of 14–256 characters.")
-    if ACCOUNT.exists() and not reset:
+    if member and not ACCOUNT.exists():
+        raise ValueError("Initialize the owner first.")
+    if ACCOUNT.exists() and not reset and not member:
         raise ValueError("Already initialized. Use reset to change the login.")
+    config = json.loads(ACCOUNT.read_bytes()) if ACCOUNT.exists() else {}
+    users = config.get("members", {})
+    reserved = {name.lower() for name in users}
+    if config.get("demo"):
+        reserved.add("demo")
+    if member:
+        reserved.add(config["username"].lower())
+        if reset and username not in users:
+            raise ValueError("Unknown member.")
+        if not reset and (username.lower() in reserved or (m.DATA/"members"/username).exists()):
+            raise ValueError("Username or workspace already exists.")
+    elif username.lower() in reserved:
+        raise ValueError("Username already in use.")
     if not KEY.exists():
-        if reset or any(BACKUPS.glob("*.sdb")):
+        if member or reset or any(BACKUPS.glob("*.sdb")):
             raise ValueError("Recover the original backup.key before proceeding.")
         atomic(KEY, Fernet.generate_key())
     Fernet(KEY.read_bytes())
-    atomic(ACCOUNT, json.dumps({"username": username, "hash": HASHER.hash(password)}).encode())
+    if member:
+        config.setdefault("members", {})[username] = HASHER.hash(password)
+        directory = m.DATA/"members"/username
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not reset:
+            atomic(directory/"desk.json", json.dumps(server.default_state()).encode())
+    else:
+        config.update(username=username, hash=HASHER.hash(password))
+    atomic(ACCOUNT, json.dumps(config).encode())
 
 
-def validate(files):
-    if not files or set(files) - set(FILES):
+def enable_demo(enabled):
+    config = json.loads(ACCOUNT.read_bytes())
+    if enabled and any(name.lower() == "demo" for name in [config["username"], *config.get("members", {})]):
+        raise ValueError("The demo username is already in use.")
+    atomic(ACCOUNT, json.dumps(dict(config, demo=enabled)).encode())
+
+
+def member_paths():
+    root = m.DATA/"members"
+    if root.exists():
+        for path in root.iterdir():
+            if path.is_dir() and not path.is_symlink():
+                check_name(path.name)
+                yield path
+
+
+def data_files():
+    for name in FILES:
+        yield name, m.DATA/name
+    for directory in member_paths():
+        for name in PERSONAL:
+            yield f"members/{directory.name}/{name}", directory/name
+
+
+def validate(files, member=False):
+    if not isinstance(files, dict) or not files:
         raise ValueError("Invalid backup file list.")
+    groups = {}
+    for name in files.keys() - set(PERSONAL if member else FILES):
+        parts = name.split("/")
+        if member or len(parts) != 3 or parts[0] != "members" or parts[2] not in PERSONAL:
+            raise ValueError("Invalid backup file list.")
+        check_name(parts[1])
+        groups.setdefault(parts[1], {})[parts[2]] = files[name]
+    for group in groups.values():
+        validate(group, member=True)
     if "desk.json" in files:
         desk = files["desk.json"]
         if not isinstance(desk, dict) or not server.default_state().keys() <= desk.keys():
@@ -89,8 +150,7 @@ def backup(prefix="manual", clock=None):
     key = KEY.read_bytes()
     # Writers publish whole JSON files by atomic rename. Credentials and keys
     # are deliberately excluded from the archive and from restored data.
-    files = {name: json.loads((m.DATA / name).read_bytes())
-             for name in FILES if (m.DATA / name).exists()}
+    files = {name: json.loads(path.read_bytes()) for name, path in data_files() if path.exists()}
     if not files:
         raise ValueError("No data to back up yet.")
     payload = json.dumps({"format": "swingdesk-1", "created": clock.isoformat(), "files": files},
@@ -112,22 +172,32 @@ def backup(prefix="manual", clock=None):
 
 def restore(blob, key):
     files = decode(blob, key)
-    if any((m.DATA / name).exists() for name in FILES):
+    paths = dict(data_files())
+    if any(path.exists() for path in paths.values()):
         try:
             safety = backup("before-restore")
         except (ValueError, TypeError, IndexError, KeyError, AttributeError):
             # Preserve damaged bytes for offline recovery without preventing a
             # known-good archive from replacing a corrupt live journal.
             import base64
-            raw = {n: base64.b64encode((m.DATA / n).read_bytes()).decode()
-                   for n in FILES if (m.DATA / n).exists()}
+            raw = {n: base64.b64encode(path.read_bytes()).decode()
+                   for n, path in paths.items() if path.exists()}
             BACKUPS.mkdir(mode=0o700, parents=True, exist_ok=True)
             safety = BACKUPS / m.now().strftime("damaged-%Y%m%d-%H%M%S-%f.bin")
             atomic(safety, Fernet(KEY.read_bytes()).encrypt(json.dumps(raw).encode()))
         print("Pre-restore copy:", safety.name)
     # Publish the journal last. An old cache must not survive a restore.
-    for name in reversed(FILES):
-        path = m.DATA / name
+    # Archives predating multi-user support must never erase other accounts.
+    for name in files:
+        if name.startswith("members/"):
+            directory = (m.DATA/name).parent
+            if directory.is_symlink():
+                raise ValueError("Invalid member directory.")
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    members = {name.split("/")[1] for name in files if name.startswith("members/")}
+    for name, path in reversed(list(data_files())):
+        if name.startswith("members/") and path.parent.name not in members:
+            continue
         if name in files:
             atomic(path, json.dumps(files[name], allow_nan=False).encode())
         else:
@@ -135,7 +205,7 @@ def restore(blob, key):
 
 
 def daily(clock):
-    if not any((m.DATA / name).exists() for name in FILES):
+    if not any(path.exists() for _, path in data_files()):
         return
     cutoff = clock.replace(hour=20, minute=0, second=0, microsecond=0)
     if clock < cutoff:
@@ -143,8 +213,9 @@ def daily(clock):
     last = max(BACKUPS.glob("daily-*.sdb"), default=None)
     if last is None or last.name < cutoff.strftime("daily-%Y%m%d-%H%M%S"):
         # Never age out journal backups if the data volume has been lost.
-        if last is not None and not (m.DATA / "desk.json").exists():
-            if "desk.json" in decode(last.read_bytes(), KEY.read_bytes()):
+        if last is not None:
+            previous = decode(last.read_bytes(), KEY.read_bytes())
+            if any(name.endswith("desk.json") and not (m.DATA/name).exists() for name in previous):
                 raise RuntimeError("Journal missing; retaining previous backups.")
         print("Verified daily backup:", backup("daily", clock).name, flush=True)
 
@@ -167,16 +238,20 @@ def backup_loop():
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "reset", "backup", "list", "restore", "verify", "import-journal"))
+    parser.add_argument("action", choices=("init", "reset", "add-user", "reset-user", "enable-demo",
+                                          "disable-demo", "backup", "list", "restore", "verify", "import-journal"))
     parser.add_argument("archive", nargs="?", help="Archive filename in the backup volume, or - for stdin")
     parser.add_argument("--with-key", action="store_true", help="Read the 44-byte original key before the archive on stdin")
     args = parser.parse_args()
-    if args.action in ("init", "reset"):
+    if args.action in ("enable-demo", "disable-demo"):
+        enable_demo(args.action == "enable-demo")
+        print("Demo setting saved. Restart the app to apply.")
+    elif args.action in ("init", "reset", "add-user", "reset-user"):
         username = input("Username: ").strip()
         password = getpass.getpass("Password (14+ characters): ")
         if not secrets.compare_digest(password.encode(), getpass.getpass("Confirm password: ").encode()):
             raise ValueError("Passwords differ.")
-        account(username, password, args.action == "reset")
+        account(username, password, args.action.startswith("reset"), args.action.endswith("-user"))
         print("Account saved. Start or restart the app to use these credentials.")
     elif args.action == "backup":
         print(backup().name)

@@ -1,6 +1,6 @@
 # Hosting Swingdesk
 
-The server edition is for **one owner on one server**. It runs Caddy in front of Waitress. Caddy handles HTTPS, redirects HTTP and renews certificates. The application port is private to Docker. Never publish port 8765 or put the unauthenticated Mac launcher behind a proxy.
+The server edition hosts separate private accounts in **one process on one server**. It runs Caddy in front of Waitress. Caddy handles HTTPS, redirects HTTP and renews certificates. The application port is private to Docker. Never publish port 8765 or put the unauthenticated Mac launcher behind a proxy.
 
 ## Before deploying
 
@@ -32,7 +32,32 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://desk.example.com/api/desk
 
 Expect `{"ok": true}` and `401` respectively. Open the HTTPS domain, sign in and confirm a recent NSE close. The first scan can take a few minutes. Prices and research depend on external services, which may restrict your server’s IP. An unavailable market feed is separate from HTTPS or server health.
 
-Sessions use Secure, HttpOnly, SameSite=Strict cookies and expire after 12 hours. A restart signs out all sessions. Eight failed sign-ins within five minutes temporarily limit sign-ins to the single account. Write requests require the configured HTTPS origin. Change the domain by updating `.env` then running `docker compose up -d --force-recreate --wait`.
+Sessions use Secure, HttpOnly, SameSite=Strict cookies and expire after 12 hours; demo visits expire after one hour. A restart signs out all sessions. Eight failed password sign-ins within five minutes temporarily pause password sign-ins. Write requests require the configured HTTPS origin and the tab's session header. Change the domain by updating `.env` then running `docker compose up -d --force-recreate --wait`.
+
+## Private accounts and demo
+
+The first deployment creates the primary owner. Add named private accounts or enable the public demo with the app stopped and restart to apply the change:
+
+```bash
+docker compose stop app
+docker compose run --rm --no-deps app python -m backend.manage add-user
+docker compose run --rm --no-deps app python -m backend.manage enable-demo
+docker compose up -d --wait
+```
+
+`add-user` prompts for a username and a unique password of 14–256 characters. Usernames are unique ignoring case; `demo` is reserved while the demo is enabled. There is no web registration. Each private account has its own journal, watchlist, settings, automated paper portfolios, saved shortlists, news preferences and read state, analysis caches, and scheduled updates. The primary owner keeps the original journal and files; each additional account is stored in its own directory under `members/` in the data volume. Accounts share only public market data, holidays and the stock universe. They cannot view each other's records.
+
+`enable-demo` adds a **Try demo** button on the sign-in form. It creates no shared password: each visit gets a disposable workspace with fictional example trades, saved research and a sample automated portfolio. Visitors cannot select or reach a private workspace. Up to 24 concurrent visits and 12 new visits per minute are allowed; individual jobs and writes are rate-limited. Visits end on sign-out, after one hour, or on restart. Their temporary files are never included in encrypted backups. Use `disable-demo` instead of `enable-demo` to remove the button; restart signs out active visitors.
+
+**Reset a private password** while keeping its workspace and recovery key:
+
+```bash
+docker compose stop app
+docker compose run --rm --no-deps app python -m backend.manage reset-user
+docker compose up -d --wait
+```
+
+`reset-user` prompts for the existing username and a new password. `reset` resets the primary owner, including its username, without changing other accounts. Neither command changes the backup key.
 
 ## Save the recovery key now
 
@@ -58,9 +83,9 @@ The import rejects an existing journal and makes an encrypted backup. If an impo
 
 ## Backups and recovery
 
-Docker volumes `data`, `backups`, `caddy_data` and `caddy_config` persist across container replacement. The data volume holds the unencrypted working files, the password hash and backup key. Use encrypted host storage and protect Docker access. **Never run `docker compose down -v` on the production project**; it deletes the volumes. Keep the Compose project name `swingdesk` unchanged and use one app replica.
+Docker volumes `data`, `backups`, `caddy_data` and `caddy_config` persist across container replacement. The data volume holds unencrypted working files, member directories, password hashes and the backup key. Use encrypted host storage and protect Docker access. **Never run `docker compose down -v` on the production project**; it deletes the volumes. Keep the Compose project name `swingdesk` unchanged and use one app replica.
 
-An in-process task checks every five minutes for a backup due at **8 PM IST daily**. It catches up after downtime once data exists, verifies each encrypted archive, and retains the 30 latest daily archives. Manual and pre-restore copies are kept separately; monitor disk usage. Archives include the journal, automated paper portfolios, saved shortlists, market cache and trading holidays when available. Account credentials, recovery keys and certificates are excluded. Backup failures appear in logs and in the signed-in dashboard. Run these from the server deployment directory:
+An in-process task checks every five minutes for a backup due at **8 PM IST daily**. It catches up after downtime once data exists, verifies each encrypted archive, and retains the 30 latest daily archives. Manual and pre-restore copies are kept separately; monitor disk usage. Archives include the primary owner's and each private member's journal, automated paper portfolios, saved shortlists, news archive, preferences, market cache and trading holidays when available. Account credentials, recovery keys, certificates and temporary demo visits are excluded. Backup failures appear in logs and in the signed-in dashboard. Run these from the server deployment directory:
 
 ```bash
 docker compose exec -T app python -m backend.manage backup
@@ -68,7 +93,7 @@ docker compose exec -T app python -m backend.manage list
 docker compose exec -T app python -m backend.manage verify ARCHIVE.sdb
 ```
 
-Encrypted archives also include news observations, read status, feed preferences and the event calendar. Restore replaces all data files. Restoring an older archive removes any newer books, lists or news absent from that archive. The pre-restore copy retains the previous data. `import-journal` imports only the manual books and settings. Use a full encrypted archive to move automated portfolios, shortlists and historical news.
+Encrypted archives also include news observations, read status, feed preferences and the event calendar for each private account. Restore replaces the archived data for the primary owner and for each member workspace present in the archive. Restoring an older archive removes newer books, lists or news within those accounts. Legacy archives without member entries leave separate member workspaces untouched. Restore never changes account passwords or the whole installation's backup key. The pre-restore copy retains the previous data. `import-journal` imports only the primary owner's manual books and settings. Use a full encrypted archive to move all accounts, automated portfolios, shortlists and historical news.
 
 Replace `ARCHIVE.sdb` with an exact name from `list`. Both volumes reside on the **same host**. For protection against server loss, copy archives off the server. For example, run this on your trusted workstation or backup host, using your own scheduler for recurring copies:
 
@@ -95,7 +120,7 @@ This retains the replacement installation’s credentials and backup key. Check 
 
 ## Maintenance
 
-**Reset the password or username** using an interactive server terminal:
+**Reset the primary owner's password or username** using an interactive server terminal. Use `reset-user` for a named member; use `add-user` to create one and `enable-demo` or `disable-demo` to toggle the public demo:
 
 ```bash
 docker compose stop app
@@ -103,7 +128,7 @@ docker compose run --rm --no-deps app python -m backend.manage reset
 docker compose up -d --wait
 ```
 
-**Upgrade:** create and export a verified backup, extract the new release over the source directory preserving your `.env`, then rerun `./scripts/deploy.sh`. If only `deployment/Caddyfile` changed, also run `docker compose restart proxy`. Review `docker compose logs --tail=100 app proxy`. Keep the previous release to roll back. Never run two application instances against the same volume.
+**Upgrade:** create and export a verified backup, extract the new release over the source directory preserving your `.env`, then rerun `./scripts/deploy.sh`. Existing primary and member records stay in place; enable the demo separately if wanted. If only `deployment/Caddyfile` changed, also run `docker compose restart proxy`. Review `docker compose logs --tail=100 app proxy`. Keep the previous release to roll back. Never run two application instances against the same volume.
 
 **Development checks:** from the repository root, run the following with a Python 3.13 virtual environment active. The Mac launcher is independent of these production Python packages.
 

@@ -1,8 +1,16 @@
 # Swingdesk
 
-Swingdesk is a single-user dashboard for researching NSE swing trades. It ranks Nifty 500 stocks using completed daily bars and the Nifty 50 benchmark. You can check company news and upcoming events, backtest a strategy and track broker fills, manual paper trades and automated simulations in separate books. Broker fills are entered manually.
+Swingdesk is a dashboard for researching NSE swing trades. It ranks Nifty 500 stocks using completed daily bars and the Nifty 50 benchmark. You can check company news and upcoming events, backtest a strategy and track broker fills, manual paper trades and automated simulations in separate books. Broker fills are entered manually. The Mac app is single-user; the hosted server supports separate private accounts and a disposable public demo.
 
-[Get started](#from-a-fresh-clone) · [Mobile view](#mobile-view) · [Market news and events](#market-news-and-events) · [Daily workflow](#daily-workflow) · [Server setup](docs/DEPLOYMENT.md)
+[Try the live demo](https://swingdesk.shrinidhi.co.in/) · [Get started](#from-a-fresh-clone) · [Mobile view](#mobile-view) · [Market news and events](#market-news-and-events) · [Daily workflow](#daily-workflow) · [Server setup](docs/DEPLOYMENT.md)
+
+## Try the live demo
+
+Open [swingdesk.shrinidhi.co.in](https://swingdesk.shrinidhi.co.in/) and select **Try demo**. No password or registration is required.
+
+- Every visit starts a fresh, isolated workspace with example trades in the actual and manual paper books, a sample automated paper portfolio, a saved shortlist and current public market and news data. Explore **Overview, Shortlist, Screener, Watchlist, Portfolio, Trade journal, News, Auto paper, Backtest, Alerts** and **Settings**. You can log, edit and remove trades, change sizing and news settings, start automated portfolios, run scans, build shortlists, read company news and run both backtests.
+- Demo trades are fictional examples, not recommendations. Changes disappear when you sign out or after one hour. Each visitor gets a separate workspace, so nothing you do affects another visitor or a private account. Demo data is not included in backups.
+- Use **Sign out** to leave the demo. The sign-in form is for private accounts only.
 
 ## Screenshots
 
@@ -107,4 +115,4 @@ Double-click **Swingdesk.command** in this folder, then open [Swingdesk](http://
 
 From the repository root, rebuild the frontend with `npm --prefix frontend run build` and start the local server with `python3 -m backend.server`. Restart the server after Python changes. For hosted authentication and backup tests, follow the [development checks](docs/DEPLOYMENT.md#maintenance). Run `python3 scripts/package_release.py` to create the deployment archive and checksum under `release/`.
 
-Keep `.data/`, `.env`, personal exports, recovery keys and backups private. Review `git diff --cached --stat` before committing. The tracked CSV is the public stock list. Keep the repository private unless you have permission to redistribute the third-party logos and market data.
+Never commit `.data/`, `.env`, personal exports, passwords, recovery keys, backups or private server details. Review `git diff --cached --stat` before committing. The tracked CSV is the public stock list; third-party logos and market data remain subject to their own terms.

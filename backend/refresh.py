@@ -107,7 +107,7 @@ def reference():
     changed = sorted(s for s in sizes.keys() | m.SIZES.keys()
                      if sizes.get(s) != m.SIZES.get(s) or any(
                          members[s][k] != m.MEMBERS[s][k] for k in ("ISIN Code", "Industry", "Series", "Company Name")))
-    path = m.DATA/"reference"
+    path = m.personal()/"reference"
     path.mkdir(exist_ok=True)
     temp = path/"members.tmp"
     temp.write_text(json.dumps({s: dict(row, IndexSize=sizes[s]) for s, row in members.items()}))
@@ -127,6 +127,9 @@ def reference():
     staged = m.collect(pending, logo) if pending else {}
     return dict(changed=changed, logos=sum(bool(v) for v in staged.values()),
                 missing=sum(not v for v in staged.values()))
+
+
+demo_jobs = threading.BoundedSemaphore(2)
 
 
 class Research:
@@ -160,7 +163,7 @@ class Research:
         if task in ("research", "news", "company") and (manual or task == "company" or news.scheduled(clock)):
             result.update(news.refresh(names, single=task == "company"))
         if task in ("research", "fundamentals"):
-            if manual:
+            if manual and not (m.workspace.get() and m.workspace.get().demo):
                 m.fundamentals.cache_clear()
             try:
                 updates = releases(clock)
@@ -175,28 +178,40 @@ class Research:
         return result
 
     def start(self, task, tracked, manual=False):
+        demo = m.workspace.get() and m.workspace.get().demo
         with self.lock:
-            if self.busy:
+            if self.busy or (demo and not demo_jobs.acquire(blocking=False)):
                 return False
             self.busy = True
 
         def work():
             try:
-                result = self.run(task, tracked, manual)
-            except Exception:
-                result = dict(warning="Refresh unavailable. Retry later.")
-            with self.lock:
-                entry = dict(at=m.now().isoformat(timespec="seconds"), **result)
-                if task == "research":
-                    self.health["fundamentals"] = entry
-                    if "news" in result:
-                        self.health["news"] = entry
-                elif task != "news" or result:
-                    self.health[task] = entry
-                self.revision += 1
-                self.busy = False
+                try:
+                    result = self.run(task, tracked, manual)
+                except Exception:
+                    result = dict(warning="Refresh unavailable. Retry later.")
+                with self.lock:
+                    entry = dict(at=m.now().isoformat(timespec="seconds"), **result)
+                    if task == "research":
+                        self.health["fundamentals"] = entry
+                        if "news" in result:
+                            self.health["news"] = entry
+                    elif task != "news" or result:
+                        self.health[task] = entry
+                    self.revision += 1
+                    self.busy = False
+            finally:
+                if demo:
+                    demo_jobs.release()
 
-        threading.Thread(target=work, daemon=True).start()
+        try:
+            m.spawn(work)
+        except BaseException:
+            with self.lock:
+                self.busy = False
+            if demo:
+                demo_jobs.release()
+            raise
         return True
 
 

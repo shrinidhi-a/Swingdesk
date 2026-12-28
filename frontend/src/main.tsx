@@ -65,7 +65,7 @@ function Feed({data,save,open}:Props){
     <div className="note">Levels are checked against the latest session’s range after the close, excluding the purchase day. Each new scan date replaces this list. No orders are placed.</div>
   </section>
 }
-function App({username,signOut}:{username?:string;signOut?:()=>void}){
+function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:boolean}){
   const [data,setData]=useState<Data>()
   const [page,setPage]=useState('Overview')
   const [modal,show]=useState<Modal>()
@@ -204,6 +204,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         </div>
       </header>
       <main>
+        {demo&&<div className="banner demo-notice"><strong>Demo</strong> Sample trades only. Changes disappear on sign-out or after one hour.</div>}
         <div className="page-head">
           <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div></div>
           <div className="actions">

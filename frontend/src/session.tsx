@@ -1,14 +1,15 @@
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
-import {ArrowRight,Eye,EyeOff,LockKeyhole,LogOut,UserRound} from 'lucide-react'
+import {ArrowRight,Eye,EyeOff,LockKeyhole,LogOut,UserRound,FlaskConical} from 'lucide-react'
 import {api} from './lib'
 
-type Session={mode:'hosted'|'local'; username?:string}
-type Account={username?:string; signOut?:()=>void}
+type Session={mode:'hosted'|'local'; username?:string; demo?:boolean; demoAvailable?:boolean}
+type Account={username?:string; signOut?:()=>void; demo?:boolean}
 
 export function Access({children}:{children:(account:Account)=>ReactNode}){
   const [session,set]=useState<Session>()
   const [problem,warn]=useState('')
   const [busy,wait]=useState(false)
+  const [starting,start]=useState(false)
   const [visible,reveal]=useState(false)
   async function connect(){
     warn('')
@@ -18,7 +19,7 @@ export function Access({children}:{children:(account:Account)=>ReactNode}){
   useEffect(()=>{
     connect()
     const expired=()=>{
-      set({mode:'hosted'})
+      set(old=>({mode:'hosted',demoAvailable:old?.demoAvailable}))
       reveal(false)
       warn('Your session ended. Sign in again to continue.')
     }
@@ -30,6 +31,12 @@ export function Access({children}:{children:(account:Account)=>ReactNode}){
       window.removeEventListener('pageshow',restored)
     }
   },[])
+  async function tryDemo(){
+    warn('');start(true)
+    try{set(await api<Session>('demo',{}));reveal(false)}
+    catch(e){warn((e as Error).message)}
+    finally{start(false)}
+  }
   async function signIn(event:FormEvent<HTMLFormElement>){
     event.preventDefault()
     const fields=new FormData(event.currentTarget)
@@ -49,7 +56,7 @@ export function Access({children}:{children:(account:Account)=>ReactNode}){
   if(!session)return <div className="loading"><img src="/mark.svg" width="42" alt=""/><h2>Swingdesk</h2>
     {problem&&<><p role="alert">{problem}</p><button className="btn" onClick={connect}>Retry</button></>}</div>
   if(session.mode==='local')return children({})
-  if(session.username)return children({username:session.username,signOut})
+  if(session.username)return children({username:session.username,signOut,demo:session.demo})
   return <main className="login">
     <div className="brand"><img src="/mark.svg" width={35} alt=""/>Swingdesk</div>
     <form className="card" onSubmit={signIn}>
@@ -64,7 +71,11 @@ export function Access({children}:{children:(account:Account)=>ReactNode}){
           {visible?<EyeOff size={18}/>:<Eye size={18}/>}
         </button>
       </span></label>
-      <button className="btn primary" disabled={busy}>{busy?'Signing in…':'Sign in'}<ArrowRight size={17}/></button>
+      <button className="btn primary" disabled={busy||starting}>{busy?'Signing in…':'Sign in'}<ArrowRight size={17}/></button>
+      {session.demoAvailable&&<div className="try-demo">
+        <button type="button" className="btn" disabled={busy||starting} onClick={tryDemo}><FlaskConical size={17}/>{starting?'Preparing demo…':'Try demo'}</button>
+        <p>Explore every feature with sample trades. Changes disappear on sign-out or after one hour.</p>
+      </div>}
     </form>
   </main>
 }
