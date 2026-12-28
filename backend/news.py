@@ -138,7 +138,7 @@ def read():
     path = m.personal()/FILE
     try:
         stat = path.stat()
-        return _read(path, (stat.st_ino, stat.st_mtime_ns))
+        return _read(path, (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
     except FileNotFoundError:
         return dict(items=[], health={})
 
@@ -163,11 +163,16 @@ def validate(state):
 
 
 def save(state):
+    target = m.personal()/FILE
     with tempfile.NamedTemporaryFile(dir=m.personal(), delete=False) as file:
         try:
             file.write(json.dumps(state, separators=(",", ":"), allow_nan=False).encode())
             file.close()
-            Path(file.name).replace(m.personal()/FILE)
+            # Coarse filesystem timestamps and reused inodes can repeat a stat
+            # key between rapid saves. Never retain an older parsed version.
+            _read.cache_clear()
+            Path(file.name).replace(target)
+            _read.cache_clear()
         finally:
             Path(file.name).unlink(missing_ok=True)
 

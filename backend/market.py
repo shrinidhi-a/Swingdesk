@@ -166,7 +166,7 @@ def candles(symbol, limit, span="2y"):
 
 
 @lru_cache(maxsize=2)
-def _read_snapshot(path, modified, inode):
+def _read_snapshot(path, inode, modified, changed, size):
     return json.loads(path.read_bytes())
 
 
@@ -177,7 +177,7 @@ def snapshot():
         stat = path.stat()
     except FileNotFoundError:
         return {}
-    return _read_snapshot(path, stat.st_mtime_ns, stat.st_ino)
+    return _read_snapshot(path, stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
 
 
 def collect(symbols, load):
@@ -432,7 +432,9 @@ def scan(mode="close"):
     temp = target.with_suffix(".tmp")
     with temp.open("w") as file:
         json.dump(info, file, separators=(",", ":"), allow_nan=False)
+    _read_snapshot.cache_clear()
     temp.replace(target)
+    _read_snapshot.cache_clear()
     return info
 
 

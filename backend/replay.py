@@ -12,7 +12,7 @@ def inputs():
     for path in (m.market_file(), m.personal()/"fundamentals.json", m.personal()/"backtest-inputs.json"):
         try:
             stat = path.stat()
-            versions.append((stat.st_ino, stat.st_mtime_ns, stat.st_size))
+            versions.append((stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
         except FileNotFoundError:
             versions.append(None)
     return (portfolio.VERSION, conditions.VERSION, scoring.VERSION, *versions)

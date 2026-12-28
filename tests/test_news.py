@@ -67,6 +67,20 @@ class NewsTests(unittest.TestCase):
         self.assertEqual((name, status, rows[0]["symbols"]), ("BSE", "Ready", ["INFY"]))
         self.assertFalse(news.collect("Stock:BSE")[1])
 
+    def test_rapid_equal_length_saves_never_return_cached_preferences(self):
+        first = dict(items=[], health={}, cadence="All windows")
+        second = dict(first, cadence="Manual only")
+        news.save(first)
+        self.assertEqual(news.read()["cadence"], "All windows")
+        target = m.personal()/news.FILE
+        original = Path.stat
+        frozen = original(target)
+        def unchanged(path, *args, **kwargs):
+            return frozen if path == target else original(path, *args, **kwargs)
+        with patch.object(Path, "stat", unchanged):
+            news.save(second)
+            self.assertEqual(news.read()["cadence"], "Manual only")
+
     def test_preferences_and_marks_survive_refresh(self):
         news.refresh(["INFY"], single=True)
         row, = news.recent()
