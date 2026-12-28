@@ -15,13 +15,12 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
 
-from . import market as m
-from . import forward, server, shortlist, news
+from . import audit, forward, market as m, news, server, shortlist
 
 ACCOUNT = m.DATA / "account.json"
 KEY = m.DATA / "backup.key"
 BACKUPS = Path(os.environ.get("SWING_BACKUP_DIR", m.ROOT / ".backups"))
-FILES = ("desk.json", "market.json", "holidays.json", forward.FILE, shortlist.FILE, news.FILE)
+FILES = ("desk.json", "market.json", "holidays.json", forward.FILE, shortlist.FILE, news.FILE, audit.FILE)
 PERSONAL = ("desk.json", forward.FILE, shortlist.FILE, news.FILE, "fundamentals.json", "backtest-inputs.json", "market.json")
 HASHER = PasswordHasher()
 RETENTION = 30
@@ -132,6 +131,8 @@ def validate(files, member=False):
         shortlist.validate(files[shortlist.FILE])
     if news.FILE in files:
         news.validate(files[news.FILE])
+    if audit.FILE in files:
+        audit.validate(files[audit.FILE])
     if "holidays.json" in files:
         for day in files["holidays.json"]:
             dt.date.fromisoformat(day)
@@ -202,6 +203,7 @@ def restore(blob, key):
             atomic(path, json.dumps(files[name], allow_nan=False).encode())
         else:
             path.unlink(missing_ok=True)
+    audit.clear_cache()
 
 
 def daily(clock):

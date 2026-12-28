@@ -14,6 +14,7 @@ SOURCES = [
     "docs/screenshots/mobile-news-score.png",
     "backend/__init__.py", "backend/requirements.in", "backend/requirements.txt",
     "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py", "backend/demo.py",
+    "backend/audit.py",
     "backend/refresh.py", "backend/replay.py", "tests/test_refresh.py",
     "backend/news.py", "tests/test_news.py", "docs/NEWS.md", "frontend/src/news.tsx",
     "backend/forward.py", "tests/test_forward.py", "frontend/src/automated.tsx", "docs/AUTOMATED.md",
@@ -27,7 +28,7 @@ SOURCES = [
     "frontend/index.html", "frontend/public/mark.svg", "frontend/src/charts.tsx",
     "frontend/src/lib.ts", "frontend/src/main.tsx", "frontend/src/research.tsx",
     "frontend/src/trading.tsx", "frontend/src/session.tsx", "frontend/src/style.css",
-    "frontend/src/guide.tsx",
+    "frontend/src/guide.tsx", "frontend/src/admin.tsx",
 ]
 
 

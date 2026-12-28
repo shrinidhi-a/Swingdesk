@@ -12,7 +12,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet, InvalidToken
 from werkzeug.test import Client
 
-from backend import forward, manage, market, news, production, server, shortlist
+from backend import audit, forward, manage, market, news, production, server, shortlist
 
 
 class IsolatedData(unittest.TestCase):
@@ -30,6 +30,8 @@ class IsolatedData(unittest.TestCase):
             (server, "JOURNAL", self.root / "desk.json"),
         ]:
             self.enterContext(patch.object(module, name, value))
+        audit.clear_cache()
+        self.addCleanup(audit.clear_cache)
 
 
 class AccessTests(IsolatedData):
@@ -112,6 +114,32 @@ class AccessTests(IsolatedData):
                 self.assertEqual(self.post("login", self.user).status_code, 401)
         self.assertEqual(self.post("login", self.user).status_code, 429)
         self.assertFalse(self.app.sessions)
+        folder = audit.report()
+        self.assertEqual(len(folder["attempts"]), 9)
+        self.assertEqual([a["event"] for a in folder["attempts"][:2]], ["blocked", "failed"])
+        self.assertNotIn("for-unit-tests-only", (self.root/audit.FILE).read_text())
+
+    def test_admin_audit_uses_trusted_proxy_client_details(self):
+        app = production.Application("desk.example.test", self.account, proxy_ip="192.0.2.1")
+        client = Client(app)
+        agent = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                 "(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+        response = client.post("/api/login", base_url=self.site, json=self.user,
+                               headers={"Origin": self.site, "X-Real-IP": "203.0.113.45",
+                                        "X-Forwarded-For": "198.51.100.9", "User-Agent": agent},
+                               environ_overrides={"REMOTE_ADDR": "192.0.2.1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json["admin"])
+        binding = response.json["binding"]
+        report = client.get("/api/admin", base_url=self.site,
+                            headers={"X-Swingdesk-Session": binding},
+                            environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).json
+        session = report["sessions"][0]
+        self.assertEqual((session["kind"], session["role"], session["ip"]),
+                         ("private", "admin", "203.0.113.45"))
+        self.assertEqual((session["browser"], session["os"]), ("Chrome 134", "macOS"))
+        self.assertEqual(session["agent"], agent)
+        app.sessions.clear()
 
 
 class WorkspaceTests(IsolatedData):
@@ -206,6 +234,78 @@ class WorkspaceTests(IsolatedData):
             self.assertEqual(self.request(second, "portfolio").status_code, 401)
         self.assertFalse(self.app.sessions)
         self.assertFalse(list(self.app.demo.root.glob("visit-*")))
+
+    def test_only_primary_owner_can_read_complete_access_audit(self):
+        anonymous = Client(self.app)
+        self.assertEqual(self.request(anonymous, "admin").status_code, 401)
+        member = self.login(self.member)
+        self.assertFalse(self.request(member, "session").json["admin"])
+        self.assertEqual(self.request(member, "admin").status_code, 403)
+        bad = self.request(Client(self.app), "login", dict(username="primary", password="wrong"))
+        self.assertEqual(bad.status_code, 401)
+        primary = self.login(self.owner)
+        self.assertTrue(self.request(primary, "session").json["admin"])
+        demo = self.login()
+        self.assertFalse(self.request(demo, "session").json["admin"])
+        self.assertEqual(self.request(demo, "admin").status_code, 403)
+        self.assertEqual(self.request(demo, "visit", {"page": "Screener"}).status_code, 200)
+        self.assertEqual(self.request(demo, "visit", {"page": "Not a page"}).status_code, 400)
+        auto = self.request(demo, "automated").json
+        paused = self.request(demo, "automated", dict(action="pause", id=auto["accounts"][0]["id"],
+                                                      rev=auto["rev"]))
+        self.assertEqual(paused.status_code, 200)
+        self.request(demo, "logout", {})
+        self.request(member, "logout", {})
+        report = self.request(primary, "admin").json
+        self.assertEqual(report["stats"]["activePrivate"], 1)
+        self.assertEqual(report["stats"]["activeDemo"], 0)
+        private = {s["username"]: s for s in report["sessions"] if s["kind"] == "private"}
+        self.assertEqual(private["member"]["endReason"], "signed_out")
+        self.assertIsNone(private["primary"]["ended"])
+        visits = [s for s in report["sessions"] if s["kind"] == "demo"]
+        self.assertEqual(len(visits), 1)
+        labels = [e["label"] for e in visits[0]["events"]]
+        self.assertEqual(visits[0]["endReason"], "signed_out")
+        self.assertIn("Opened Screener", labels)
+        self.assertIn("Paused automated paper portfolio", labels)
+        self.assertIn("Signed out", labels)
+        attempt = report["attempts"][0]
+        self.assertEqual((attempt["username"], attempt["role"], attempt["event"]),
+                         ("primary", "admin", "failed"))
+        self.assertEqual((attempt["browser"], attempt["os"]), ("Unknown", "Unknown"))
+        text = (self.root/audit.FILE).read_text()
+        self.assertNotIn("wrong", text)
+
+    def test_audit_records_expiry_restart_and_backup(self):
+        member = self.login(self.member)
+        with patch.object(time, "monotonic", return_value=time.monotonic()+production.SESSION_SECONDS+1):
+            self.assertEqual(self.request(member, "portfolio").status_code, 401)
+        demo = self.login()
+        restarted = production.Application("desk.example.test", self.config)
+        self.addCleanup(restarted.sessions.clear)
+        primary = self.login(self.owner, Client(restarted))
+        report = self.request(primary, "admin").json
+        private = {s["username"]: s for s in report["sessions"] if s["kind"] == "private"}
+        self.assertEqual(private["member"]["endReason"], "expired")
+        self.assertIsNone(private["primary"]["ended"])
+        visit = next(s for s in report["sessions"] if s["kind"] == "demo")
+        self.assertEqual(visit["endReason"], "restart")
+        self.assertIn("Ended by a service restart", [e["label"] for e in visit["events"]])
+        self.assertIsNotNone(demo)
+        manage.KEY.write_bytes(Fernet.generate_key())
+        blob = manage.backup().read_bytes()
+        files = manage.decode(blob, manage.KEY.read_bytes())
+        self.assertIn(audit.FILE, files)
+        audit.record_attempt("member", "member", "failed", "Incorrect username or password.", "192.0.2.4", "")
+        manage.restore(blob, manage.KEY.read_bytes())
+        restored = audit.report()
+        self.assertEqual(restored["attempts"], files[audit.FILE]["attempts"])
+        bad = json.loads(json.dumps(files[audit.FILE]))
+        bad["sessions"][0]["started"] = "not a time"
+        with self.assertRaises(ValueError):
+            audit.validate(bad)
+        with self.assertRaises(ValueError):
+            audit.validate({"sessions": [], "attempts": [], "extra": True})
 
     def test_public_sessions_cannot_evict_private_users_or_reuse_tickets(self):
         primary = self.login(self.owner)

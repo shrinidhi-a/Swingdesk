@@ -2,8 +2,8 @@ import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import {ArrowRight,Eye,EyeOff,LockKeyhole,LogOut,UserRound,FlaskConical} from 'lucide-react'
 import {api} from './lib'
 
-type Session={mode:'hosted'|'local'; username?:string; demo?:boolean; demoAvailable?:boolean}
-type Account={username?:string; signOut?:()=>void; demo?:boolean}
+type Session={mode:'hosted'|'local'; username?:string; demo?:boolean; admin?:boolean; demoAvailable?:boolean}
+type Account={username?:string; signOut?:()=>void; demo?:boolean; admin?:boolean}
 
 export function Access({children}:{children:(account:Account)=>ReactNode}){
   const [session,set]=useState<Session>()
@@ -56,7 +56,7 @@ export function Access({children}:{children:(account:Account)=>ReactNode}){
   if(!session)return <div className="loading"><img src="/mark.svg" width="42" alt=""/><h2>Swingdesk</h2>
     {problem&&<><p role="alert">{problem}</p><button className="btn" onClick={connect}>Retry</button></>}</div>
   if(session.mode==='local')return children({})
-  if(session.username)return children({username:session.username,signOut,demo:session.demo})
+  if(session.username)return children({username:session.username,signOut,demo:session.demo,admin:session.admin})
   return <main className="login">
     <div className="brand"><img src="/mark.svg" width={35} alt=""/>Swingdesk</div>
     <form className="card" onSubmit={signIn}>

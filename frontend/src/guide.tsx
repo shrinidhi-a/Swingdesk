@@ -56,6 +56,7 @@ const topics: Topic[] = [
         <><b>Demo expiry:</b> changes disappear when you sign out or after one hour. The demo is rate-limited, so very large scans or rapid repeated runs may ask you to wait.</>
         <><b>Separate books:</b> the actual book and manual paper book are independent, as are automated paper portfolios. Nothing in a simulation writes to either manual book.</>
         <><b>Password changes:</b> passwords are never shown in the app. There is no self-service password reset; contact the workspace administrator to reset a forgotten password, and the account’s records stay in place.</>
+        <><b>Administration:</b> the primary owner account has an <b>Admin</b> page for private sign-in history, rejected attempts and demo visit usage. Other accounts and demo visitors do not see it and cannot access it.</>
       </>}/>
     </>
   },

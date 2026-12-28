@@ -26,4 +26,5 @@
 !backend/production.py
 !backend/demo.py
 !backend/manage.py
+!backend/audit.py
 !backend/requirements.txt

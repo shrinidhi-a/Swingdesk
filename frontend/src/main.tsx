@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowRight,Bell,BookOpen,BookOpenText,Bookmark,BriefcaseBusiness,CalendarDays,ChartNoAxesColumn,Check,ChevronRight,CircleAlert,FlaskConical,LayoutGrid,Menu,PanelLeft,Plus,Radar,RefreshCw,ScanLine,Search,Settings2,WifiOff,X} from 'lucide-react'
+import {ArrowRight,Bell,BookOpen,BookOpenText,Bookmark,BriefcaseBusiness,CalendarDays,ChartNoAxesColumn,Check,ChevronRight,CircleAlert,FlaskConical,LayoutGrid,Menu,PanelLeft,Plus,Radar,RefreshCw,ScanLine,Search,Settings2,ShieldCheck,WifiOff,X} from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import {alerts,api,date,loadMarket,signed,tone,type Data,type Modal,type Save,type Status,type Personal} from './lib'
@@ -14,6 +14,7 @@ import {Automated} from './automated'
 import {ListChecks,Newspaper} from 'lucide-react'
 import {Shortlist} from './shortlist'
 import {GuidePage} from './guide'
+import {Admin} from './admin'
 
 const sections=[
   [['Overview',LayoutGrid],['Shortlist',ListChecks],['Screener',ScanLine],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
@@ -21,7 +22,8 @@ const sections=[
 ] as const
 const titles:Record<string,string>={
   Overview:'Market overview',Shortlist:'Daily shortlist',Screener:'Stock screener',Watchlist:'Watchlist',Portfolio:'Portfolio',
-  News:'News','Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios'
+  News:'News','Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios',
+  Admin:'Administration'
 }
 
 function Dialog({close,title,children}:{close:()=>void;title:string;children:ReactNode}){
@@ -66,7 +68,7 @@ function Feed({data,save,open}:Props){
     <div className="note">Levels are checked against the latest session’s range after the close, excluding the purchase day. Each new scan date replaces this list. No orders are placed.</div>
   </section>
 }
-function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:boolean}){
+function App({username,signOut,demo,admin}:{username?:string;signOut?:()=>void;demo?:boolean;admin?:boolean}){
   const [data,setData]=useState<Data>()
   const [page,setPage]=useState('Overview')
   const [modal,show]=useState<Modal>()
@@ -143,6 +145,7 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
     }
   },[])
   useEffect(()=>{const t=setTimeout(()=>setPop(''),3500);return()=>clearTimeout(t)},[pop])
+  useEffect(()=>{if(demo)api('visit',{page}).catch(()=>{})},[demo,page])
   const save:Save=async (action,fields,message)=>{
     if(saving.current)return false
     saving.current=true
@@ -182,6 +185,11 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
             <Icon size={19}/><span>{name}</span>{badge>0&&<em>{badge}</em>}</button>
         })}
       </nav>)}
+      {admin&&<nav>
+        <div className="nav-heading">Administration</div>
+        <button title="Admin" className={'nav-item '+(page==='Admin'?'active':'')} onClick={()=>go('Admin')}>
+          <ShieldCheck size={19}/><span>Admin</span></button>
+      </nav>}
       <div className="aside-foot">
         <button className="auto" onClick={()=>open({kind:'Settings'})}>
           <div><Radar size={18}/><b>Auto-scan</b><i className={desk.auto&&!offline?'green':''}/></div>
@@ -209,12 +217,14 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
       <main>
         {demo&&<div className="banner demo-notice"><strong>Demo</strong> Sample trades only. Changes disappear on sign-out or after one hour.</div>}
         <div className="page-head">
-          <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div></div>
-          <div className="actions">
+          <div><h1>{titles[page]}</h1>
+            {page==='Admin'?<div className="subtitle"><ShieldCheck size={14}/> Sign-in history and demo usage · Administrator only</div>
+              :<div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div>}</div>
+          {page!=='Admin'&&<div className="actions">
             {book?<Mode paper={paper} setPaper={setPaper}/>:<button className="btn" disabled={busy||offline} onClick={scan}><RefreshCw className={busy?'spin':''} size={16}/>{busy?'Scanning…':'Run scan'}</button>}
             {page==='Shortlist'?<button className="btn primary" onClick={()=>open({kind:'Settings'})}><Settings2 size={16}/>Sizing settings</button>
               :page!=='Auto paper'&&<button className="btn primary" onClick={()=>open({kind:'Log trade'})}><Plus size={18}/>Log {paper?'paper ':''}trade</button>}
-          </div>
+          </div>}
         </div>
         {warning&&<div className="banner caution">{offline?<WifiOff size={17}/>:<CircleAlert size={17}/>}{warning}</div>}
         {data.status.backupError&&<div className="banner caution" role="alert"><CircleAlert size={17}/>Automatic backup failed. Check server logs and available storage.</div>}
@@ -230,6 +240,7 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
         {page==='Shortlist'&&<Shortlist {...props}/>}
         {visitedTest&&<div className="test-pages" hidden={page!=='Backtest'}><Backtest key={data.status.marketRev} data={data}/></div>}
         {page==='Alerts'&&<><NewsAlerts data={data}/><Feed {...props}/></>}
+        {page==='Admin'&&admin&&<Admin/>}
         <footer>NSE · Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>
       </main>
     </div>
