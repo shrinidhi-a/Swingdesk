@@ -270,6 +270,13 @@ dialog::backdrop,.shade{background:#20213c55;backdrop-filter:blur(3px)}
 .checks{margin-top:12px}
 .checks>div{font-size:13px;line-height:1.6;padding:5px 0;color:#53596c}
 .checks b{margin-left:auto;color:var(--text)}
+.health{padding-block:16px;border-block:1px solid var(--border);font-size:13px;overflow-wrap:anywhere}
+.health dl{display:grid;grid-template-columns:auto 1fr;gap:8px;margin:14px 0;line-height:1.4}
+.health dt,.health small{color:var(--muted)}
+.health dd{text-align:right;margin:0;font-weight:550}
+.health-buttons{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}
+.health-buttons .btn{padding:7px 10px;font-size:12px;min-height:34px}
+.health p{margin:8px 0}
 .foot{position:sticky;bottom:0;background:white;padding:15px 0;margin-bottom:-14px;border-top:1px solid var(--border)}
 .foot button{width:100%}
 form{display:grid;gap:17px}
@@ -282,6 +289,7 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 .test fieldset{display:grid;grid-template-columns:repeat(4,1fr) auto;align-items:end;gap:14px;padding:0;margin:0;border:0;min-width:0}
 .test p+p{margin-top:-10px}
 .backtest-mode{align-self:flex-start}
+.test-pages:not([hidden]){display:contents}
 .comparison{grid-template-columns:minmax(0,1fr)}
 .test.comparison fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}
 .test.comparison .strategy-pair{grid-template-columns:2fr 2fr 1.35fr;align-items:start}

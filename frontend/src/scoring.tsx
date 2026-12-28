@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {cash,num,signed,tone,type Market,type Stock} from './lib'
+import {cash,num,signed,tone,type Market,type Complete} from './lib'
 
 const factors:Record<string,string>={
   momentum:'Price momentum',relative:'Relative strength',volume:'Volume & accumulation',
@@ -7,7 +7,7 @@ const factors:Record<string,string>={
   market:'Market condition',liquidity:'Liquidity',
 }
 
-export function BroadScore({stock,market}:{stock:Stock;market:Market}){
+export function BroadScore({stock,market}:{stock:Complete;market:Market}){
   const score=stock.broad
   const {version,weights,error}=market.ranking
   return <section className="broad-detail" aria-label="Broad score">

@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react'
 import {ArrowRight,ArrowUpRight,Bookmark,Check,ChevronRight,ExternalLink,ListFilter,Minus,Plus,Search,TrendingUp,TrendingDown,X,Zap,Undo2} from 'lucide-react'
-import {type Data,type Save,type Stock,type Modal,type Company,type Bar,api,cash,date,match,num,signed,sizing,tone,universes} from './lib'
+import {type Data,type Save,type Stock,type Complete,type Modal,type Company,type Bar,api,cash,date,match,num,signed,sizing,tone,universes} from './lib'
 import {PriceChart,Spark} from './charts'
 import {BroadScore} from './scoring'
 
@@ -95,7 +95,7 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
         <td><button className="plain"><Name s={s}/></button></td>
         <td>{cash(s.price)}<small className={'compact-change '+tone(s.change)}>{signed(s.change)}</small></td>
         <td className={'daily-change '+tone(s.change)}>{signed(s.change)}</td>
-        <td className="spark"><Spark rows={s.rows}/></td><td className="setup"><Tag s={s}/></td>
+        <td className="spark"><Spark vals={s.trend}/></td><td className="setup"><Tag s={s}/></td>
         <td><div className="score" title={s.eligible?'Qualified':'Outside plan rules'}><b>{s.score}</b>
           <i><span style={{width:s.score+'%',backgroundColor:s.eligible?'#13b689':'#b8bdcc'}}/></i></div></td>
         {!home&&<td className="broad-cell" title="Broad score / data coverage">{s.broad?
@@ -117,14 +117,14 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
   </section>
 }
 
-export function Research({symbol=''}:{symbol?:string}){
+export function Research({symbol='',revision}:{symbol?:string;revision:number}){
   const [result,set]=useState<{items:Record<string,string>;news:{url:string;title:string;date:string}[]}>()
   useEffect(()=>{
     let active=true
     api<NonNullable<typeof result>>('research?symbol='+encodeURIComponent(symbol))
-      .then(res=>{if(active)set(res)}).catch(()=>set({items:{},news:[]}))
+      .then(res=>{if(active)set(res)}).catch(()=>{if(active)set({items:{},news:[]})})
     return ()=>{active=false}
-  },[symbol])
+  },[symbol,revision])
   return <div className="news">
     {symbol&&<><div className="section-head"><h2>Fundamentals</h2>
       <a className="link" target="_blank" rel="noreferrer" href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`}>Screener.in <ExternalLink size={14}/></a></div>
@@ -136,21 +136,24 @@ export function Research({symbol=''}:{symbol?:string}){
   </div>
 }
 
-export function Detail({data,open,save,paper,s}:{s:Stock}&Props){
-  const size=sizing(data,s,paper)
-  const [history,setHistory]=useState<Bar[]>()
+export function Detail({data,open,save,paper,s:summary}:{s:Stock}&Props){
+  const [detail,setDetail]=useState<{stock:Complete;history:Bar[];marketRev:string}>()
   const [failed,setFailed]=useState(false)
   useEffect(()=>{
     let active=true
-    api<Bar[]>('history?symbol='+encodeURIComponent(s.symbol)).then(rows=>{
-      if(active&&rows.at(-1)?.[0]===data.market.date)setHistory(rows)
+    api<NonNullable<typeof detail>>('stock?symbol='+encodeURIComponent(summary.symbol)).then(res=>{
+      if(res.marketRev!==data.status.marketRev)throw Error('Market changed')
+      if(active)setDetail(res)
     }).catch(()=>{if(active)setFailed(true)})
     return ()=>{active=false}
-  },[s.symbol,data.market.scanned])
+  },[summary.symbol,data.status.marketRev])
+  if(!detail)return <p>{failed?'Stock data changed or unavailable. Reopen after refresh.':'Loading stock details…'}</p>
+  const {stock:s,history}=detail
+  const size=sizing(data,s,paper)
   return <>
     <div className="detail-head"><Name s={s}/><BookmarkButton s={s} data={data} save={save}/></div>
     <div className="flex detail-info">{s.sector} · {date(data.market.date,true)} <span className={tone(s.change)}>{signed(s.change)} at close</span></div>
-    {history?<PriceChart series={{[s.symbol]:history}} stock/>:<p>{failed?'Chart unavailable.':'Loading chart…'}</p>}
+    <PriceChart series={{[s.symbol]:history}} stock/>
     <div className="section-head"><h2>Risk score</h2><Risk s={s}/></div>
     <p>The 14-session average true range is <b>{num(s.atrPct)}% of the closing price</b>. The score ranks that percentage across {data.market.stocks.length} stocks at this close, from 0 (least volatile) to 100 (most volatile). It does not predict the chance of a loss.</p>
     <div className="section-head"><h2>Next session</h2><Tag s={s}/></div>
@@ -167,7 +170,7 @@ export function Detail({data,open,save,paper,s}:{s:Stock}&Props){
     <div className="checks">{s.checks.map(([label,v,ok])=><div key={label} className="flex">
       {ok?<Check size={16} className="positive"/>:<Minus size={16} className="muted"/>}{label}<b>+{ok?v:0}</b></div>)}</div>
     <BroadScore stock={s} market={data.market}/>
-    <Research key={s.symbol} symbol={s.symbol}/>
+    <Research key={s.symbol} symbol={s.symbol} revision={data.status.researchRev}/>
     <div className="foot"><button className="btn primary" onClick={()=>open({kind:'Log trade',symbol:s.symbol})}><Plus size={16}/> Log {paper?'paper ':''}trade</button></div>
   </>
 }
@@ -187,6 +190,6 @@ export function StockSearch({data,open}:Props){
 export function PendingDetail({data,save,open,s}:{s:Company}&Props){
   return <><div className="detail-head"><Name s={s}/><BookmarkButton s={s} data={data} save={save}/></div>
     <p>No score for this close. A setup needs current prices and at least 51 trading sessions of history.</p>
-    <Research symbol={s.symbol}/>
+    <Research symbol={s.symbol} revision={data.status.researchRev}/>
     <button className="btn" onClick={()=>open({kind:'Log trade',symbol:s.symbol})}>Log trade</button></>
 }

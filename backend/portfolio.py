@@ -269,7 +269,7 @@ class Comparison:
         return dict(**self.base.report(), policies=alternatives)
 
 
-def build_signals(info, config, members, earnings, index, first, last):
+def build_signals(info, config, members, earnings, index, first, last, progress=None):
     group, pair = config["universe"], config["strategies"]
     snapshots = members.get(group, {index[0][0]: m.GROUPS[group]})
     dates = sorted(snapshots)
@@ -310,6 +310,8 @@ def build_signals(info, config, members, earnings, index, first, last):
     signals = []
     shocks = []
     for i in range(last + 1):
+        if progress and i % 10 == 0:
+            progress("Calculating historical signals", 10 + 65*i//(last+1))
         # Missing sessions and possible splits reset the lookback going forward only.
         history, resets = conditions.advance(history, bars[i])
         shocks.extend(item for item in resets if item[0] in selected)
@@ -386,7 +388,7 @@ def score_study(config, signals):
                 results={gate: {key: stats(a) for key, a in group.items()} for gate, group in accounts.items()})
 
 
-def compare(info, raw):
+def compare(info, raw, *, prepared=None, progress=None):
     config = settings(raw)
     members, earnings = sources()
     pair = config["strategies"]
@@ -398,7 +400,16 @@ def compare(info, raw):
     count = last - first + 1
     if count < 30:
         raise ValueError(f"Need 30 evaluation sessions after {warmup} warm-up sessions. Widen the dates or change strategies.")
-    signals, coverage = build_signals(info, config, members, earnings, index, first, last)
+    # Entry signals are independent of capital, risk, exits, costs and training split.
+    key = (config["universe"], tuple(pair), first, last)
+    if prepared is not None and prepared.get("key") == key:
+        signals, coverage = prepared["value"]
+    else:
+        if prepared is not None:
+            prepared.clear()
+        signals, coverage = build_signals(info, config, members, earnings, index, first, last, progress)
+        if prepared is not None:
+            prepared.update(key=key, value=(signals, coverage))
     split = count * config["training"] // 100
     if "earnings" in pair and not (any(s[3] for s in signals[:split]) and any(s[3] for s in signals[split:])):
         raise ValueError("Need usable timestamped earnings in both training and held-out periods.")
@@ -437,7 +448,11 @@ def compare(info, raw):
                     paused=sum(n < coverage["universeSize"] * MIN_COVERAGE for n in ready),
                     results={k: v.report() for k, v in portfolios.items()})
 
+    if progress:
+        progress("Simulating training period", 76)
     training = period(0, split)
+    if progress:
+        progress("Testing later dates", 88)
     heldout = period(split, count, training["results"])
     return dict(version=VERSION, config=config, data=coverage, training=training, heldout=heldout,
                 ranking=(dict(version=scoring.VERSION, profiles=scoring.PROFILES, top=scoring.TOP,

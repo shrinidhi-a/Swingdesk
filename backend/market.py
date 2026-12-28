@@ -106,9 +106,9 @@ def fetch(url):
         return response.read(4_000_000)
 
 
-def candles(symbol, limit):
+def candles(symbol, limit, span="2y"):
     ticker = urllib.parse.quote(INDICES.get(symbol, symbol + ".NS"))
-    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2y")
+    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range={span}")
     result = json.loads(body)["chart"]["result"][0]
     if result["meta"]["symbol"] != urllib.parse.unquote(ticker) or result["meta"]["currency"] != "INR":
         raise ValueError("Unexpected security")
@@ -120,8 +120,10 @@ def candles(symbol, limit):
         if day > limit or not all(v and math.isfinite(v) and v > 0 for v in values):
             continue
         o, h, low, c = (round(v, 2) for v in values)
-        if low <= min(o, c) <= max(o, c) <= h:
-            rows[day] = [day, o, h, low, c, q["volume"][i] or 0]
+        volume = q["volume"][i] or 0
+        if (0 < low <= min(o, c) <= max(o, c) <= h and math.isfinite(volume)
+                and volume >= (0 if symbol in INDICES else 1)):
+            rows[day] = [day, o, h, low, c, volume]
     if not rows:
         raise ValueError("No daily history")
     return [rows[d] for d in sorted(rows)]
@@ -161,28 +163,47 @@ def collect(symbols, load):
         return dict(pool.map(attempt, symbols))
 
 
-def reit_bars(day):
-    """Read the NSE security-wise daily report for REITs missing Yahoo history."""
+def exchange_bars(day, indices=False):
+    """Validate dates, series and prices before accepting a daily exchange report."""
     stamp = dt.date.fromisoformat(day).strftime("%d%m%Y")
-    raw = fetch(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{stamp}.csv")
+    path = (f"content/indices/ind_close_all_{stamp}.csv" if indices else
+            f"products/content/sec_bhavdata_full_{stamp}.csv")
+    raw = fetch("https://nsearchives.nseindia.com/" + path)
     bars = {}
     for row in csv.DictReader(raw.decode("utf-8-sig").splitlines(), skipinitialspace=True):
-        symbol = row["SYMBOL"]
-        if row["SERIES"] != "RR" or MEMBERS.get(symbol, {}).get("Series") != "RR":
-            continue
-        if dt.datetime.strptime(row["DATE1"], "%d-%b-%Y").date().isoformat() != day:
+        if indices:
+            symbol = row["Index Name"].strip().upper()
+            if symbol not in INDICES:
+                continue
+            date = dt.datetime.strptime(row["Index Date"], "%d-%m-%Y")
+            fields = ("Open Index Value", "High Index Value", "Low Index Value", "Closing Index Value")
+        else:
+            symbol = row["SYMBOL"]
+            if symbol not in UNIVERSE or row["SERIES"] != MEMBERS[symbol]["Series"]:
+                continue
+            date = dt.datetime.strptime(row["DATE1"], "%d-%b-%Y")
+            fields = ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE")
+        if date.date().isoformat() != day or symbol in bars:
             raise ValueError("Wrong report date")
-        o, h, low, c = (float(row[k]) for k in ("OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE"))
-        volume = int(row["TTL_TRD_QNTY"])
-        if 0 < low <= min(o, c) <= max(o, c) <= h and math.isfinite(h) and volume >= 0:
+        try:
+            o, h, low, c = (round(float(row[k]), 2) for k in fields)
+            volume = (0 if row["Volume"] == "-" else int(row["Volume"])) if indices else int(row["TTL_TRD_QNTY"])
+        except (ValueError, TypeError):
+            continue
+        if (0 < low <= min(o, c) <= max(o, c) <= h and math.isfinite(h)
+                and volume >= (0 if indices else 1)):
             bars[symbol] = [day, o, h, low, c, volume]
     return bars
+
+
+def reit_bars(day):
+    return {s: row for s, row in exchange_bars(day).items() if MEMBERS[s]["Series"] == "RR"}
 
 
 def supplement_reits(updates, previous):
     benchmark = updates["NIFTY 50"]
     missing = [s for s in UNIVERSE if MEMBERS[s]["Series"] == "RR" and
-               (not updates.get(s) or updates[s][-1][0] != benchmark[-1][0])]
+               (not updates.get(s) or updates[s][-1][0] != benchmark[-1][0] or len(updates[s]) < 51)]
     if not missing:
         return
     cached = {s: {b[0]: b for b in previous.get(s, [])} for s in missing}
@@ -199,28 +220,177 @@ def supplement_reits(updates, previous):
             if bar[0] not in rows:
                 break
             history.append(rows[bar[0]])
-        if history:
+        if history and (not updates.get(symbol) or len(history) > len(updates[symbol])):
             updates[symbol] = history[::-1]
 
 
-def scan():
-    refresh_calendar()
-    previous = snapshot().get("quotes", {})
-    limit = session_limit(now())
-    updates = collect([*INDICES, *UNIVERSE], lambda s: candles(s, limit))
-    if not updates["NIFTY 50"] or len(updates["NIFTY 50"]) < 51:
-        raise RuntimeError("Market feed unavailable. Check your connection and retry.")
-    supplement_reits(updates, previous)
-    failed = [s for s, rows in updates.items() if not rows or rows[-1][0] < updates["NIFTY 50"][-1][0]]
-    quotes = {s: rows or previous.get(s, []) for s, rows in updates.items()}
-    date = quotes["NIFTY 50"][-1][0]
-    if previous and date < previous["NIFTY 50"][-1][0]:
-        raise RuntimeError("Feed returned older prices. Kept previous scan.")
-    quotes = {s: [r for r in rows if r[0] <= date] for s, rows in quotes.items()}
-    if sum(bool(quotes[s] and quotes[s][-1][0] == date) for s in UNIVERSE) < len(UNIVERSE)*.9:
+def recent_days(limit, count):
+    day = dt.date.fromisoformat(limit)
+    days = []
+    while len(days) < count:
+        if trading_day(day):
+            days.append(day.isoformat())
+        day -= dt.timedelta(days=1)
+    return days
+
+
+def merge_bars(old, fresh, limit):
+    # Never mutate a published snapshot: a replay may still be using it.
+    cutoff = (dt.date.fromisoformat(limit) - dt.timedelta(days=730)).isoformat()
+    by_date = {b[0]: b for rows in (old, fresh) for b in rows if cutoff <= b[0] <= limit}
+    return [by_date[d] for d in sorted(by_date)]
+
+
+def download_history(symbol, old, limit, full):
+    if not full and len(old) >= 51 and (dt.date.fromisoformat(limit)-dt.date.fromisoformat(old[-1][0])).days < 20:
+        recent = candles(symbol, limit, "1mo")
+        overlap = {row[0]: row[4] for row in old[-30:]}
+        # A split-adjusted window must never be spliced onto an unadjusted history.
+        changes = [abs(b[4]/overlap[b[0]]-1) for b in recent if b[0] in overlap]
+        if changes and max(changes) < .02:
+            return recent
+    return candles(symbol, limit)
+
+
+def gaps(quotes, covered=None):
+    """Symbols missing part of the current scoring window."""
+    window = {b[0] for b in quotes.get("NIFTY 50", [])[-51:]}
+    return {s for s in (*INDICES, *UNIVERSE)
+            if window.difference(b[0] for b in quotes.get(s, [])[-55:]).difference(
+                b[0] for b in (covered or {}).get(s, []))}
+
+
+def reconcile_rows(old, fresh, official, limit, confirmed):
+    # Yahoo may adjust earlier bars for a split. Use its rebased history as
+    # one unit and never override those prices with pre-split exchange files.
+    prior = {row[0]: row for row in old}
+    changed = {b[0] for b in fresh if b[0] in prior and abs(b[4]/prior[b[0]][4]-1) >= .02}
+    if changed:
+        if len(fresh) < 51 or fresh[-1][0] < limit:
+            return old, confirmed, False
+        if len(changed) >= 2:
+            old = []
+        confirmed = confirmed - changed
+    # After a rebase, an overlapping raw pre-split report may still arrive
+    # again in a subsequent scan. Retain adjusted prices for older sessions.
+    adjusted = {b[0]: b[4] for b in (*old, *fresh) if b[0] not in confirmed}
+    official = [b for b in official if b[0] == limit or b[0] not in adjusted
+                or abs(b[4]/adjusted[b[0]]-1) < .02]
+    # Preserve exchange volume when overlapping fallback candles are downloaded.
+    known = [prior[d] for d in confirmed if d in prior]
+    rows = merge_bars(old, fresh + known + official, limit)
+    confirmed = (confirmed | {b[0] for b in official}).intersection(b[0] for b in rows)
+    return rows, confirmed, True
+
+
+def scan(mode="close"):
+    """Merge overlapping final reports. Early checks never publish partial data."""
+    started = time.monotonic()
+    clock = now()
+    saved = snapshot()
+    previous = saved.get("quotes", {})
+    early = mode in ("probe", "early")
+    limit = clock.date().isoformat() if early else expected_close(clock)
+    if early and (not trading_day(clock.date()) or clock.hour*60+clock.minute < (945 if mode == "probe" else 960)):
+        raise ValueError("Exchange close not due yet.")
+    if saved.get("date", "") > limit:
+        return saved  # An exchange-confirmed close already arrived before 17:00.
+    symbols = [*INDICES, *UNIVERSE]
+    full = mode == "reconcile"
+    repair = mode == "repair" and saved.get("date") == limit
+    retry_history = set(saved.get("historyFailed", [])) if repair else set()
+    targets = set(symbols)
+    if repair:
+        targets &= set(saved.get("failed", [])) | gaps(previous) | retry_history
+    targets.update(s for s in symbols if not previous.get(s))
+    if not targets:
+        return saved
+    # Fill short absences with daily reports instead of 504 individual downloads.
+    days = recent_days(limit, 5)
+    if mode == "probe":
+        days = days[:1]
+    elif not full:
+        span = days.index(saved["date"]) + 1 if saved.get("date") in days else 2
+        days = days[:max(2, span)]
+    requests = [(d, index) for d in days for index in (False, True)
+                if any((s in INDICES) == index for s in targets)]
+    reports = collect(requests, lambda pair: exchange_bars(*pair))
+    official = {s: [] for s in symbols}
+    for pair in reversed(requests):
+        for symbol, bar in (reports.get(pair) or {}).items():
+            if symbol in targets:
+                official[symbol].append(bar)
+    count = sum(bool(official[s] and official[s][-1][0] == limit) for s in targets)
+    if early and (mode == "probe" or count != len(symbols)):
+        return dict(provisional=True, available=count, date=limit)
+
+    holes = gaps(previous, official)
+
+    def needs_history(s):
+        old = previous.get(s, [])
+        if full or s in holes or s in retry_history or len(old) < 51 or old[-1][0] < days[-1]:
+            return True
+        if not official[s] or official[s][-1][0] != limit:
+            return True
+        history = {b[0]: b[4] for b in old[-8:]}
+        history.update({b[0]: b[4] for b in official[s]})
+        return (any(day not in history for day in days)
+                or any(abs(history[a]/history[b]-1) >= .30 for a,b in zip(days,days[1:])))
+
+    missing = [s for s in symbols if s in targets and needs_history(s)]
+    if early and missing:
+        return dict(provisional=True, available=count, date=limit)
+
+    def history(s):
+        old = previous.get(s, [])
+        shock = bool(old and official[s] and abs(official[s][-1][4]/old[-1][4]-1) >= .30)
+        return download_history(s, old, limit, full or s in holes or shock or s in retry_history)
+
+    downloaded = collect(missing, history) if missing else {}
+    quotes = {}
+    confirmed = dict(saved.get("officialDays", {}))
+    invalid = set()
+    for s in symbols:
+        old = previous.get(s, [])
+        if s not in targets:
+            quotes[s] = old
+            continue
+        fresh = downloaded.get(s) or []
+        rows, known, valid = reconcile_rows(old, fresh, official[s], limit, set(confirmed.get(s, [])))
+        recent = rows[-6:]
+        shock = any(b[0] in days and abs(b[4]/a[4]-1) >= .30 for a,b in zip(recent,recent[1:]))
+        if not valid or (s in UNIVERSE and shock):
+            # Quarantine a possible unadjusted split until history agrees.
+            invalid.add(s)
+            rows = [b for b in old if b[0] < limit]
+            known = set(confirmed.get(s, [])) - {limit}
+        confirmed[s] = sorted(known)
+        quotes[s] = rows
+    index = quotes["NIFTY 50"]
+    if not index or len(index) < 51 or index[-1][0] != limit:
+        raise RuntimeError("Nifty 50 close unavailable. Kept previous scan.")
+    if saved.get("date") and saved["date"] < limit:
+        required = {d for d in days if d > saved["date"]}
+        if required.difference(b[0] for b in index[-5:]):
+            raise RuntimeError("Missing Nifty 50 session. Kept previous scan.")
+    if any(MEMBERS[s]["Series"] == "RR" and len(quotes[s]) < 51 for s in targets if s in UNIVERSE):
+        supplement_reits(quotes, quotes)
+    invalid.update(gaps(quotes))
+    failed = [s for s in symbols if s in invalid or not quotes[s] or quotes[s][-1][0] != limit or
+              (s in targets and limit not in confirmed.get(s, [])
+               and (not downloaded.get(s) or downloaded[s][-1][0] != limit))]
+    if "NIFTY 50" in failed:
+        raise RuntimeError("Nifty 50 close unavailable. Kept previous scan.")
+    if sum(s not in failed for s in UNIVERSE) < len(UNIVERSE)*.9:
         raise RuntimeError("Incomplete feed. Kept previous scan.")
-    info = dict(date=date, scanned=now().isoformat(timespec="seconds"), failed=failed, quotes=quotes,
-                universe=len(UNIVERSE))
+    if early and failed:
+        return dict(provisional=True, available=count, date=limit)
+    history_failed = [s for s in missing if not downloaded.get(s)]
+    info = dict(date=limit, scanned=clock.isoformat(timespec="seconds"), failed=failed, quotes=quotes,
+                historyFailed=history_failed,
+                universe=len(UNIVERSE), duration=round(time.monotonic()-started, 2), officialDays=confirmed,
+                refresh=dict(mode=mode, official=count, requested=len(targets), history=len(missing),
+                             reports=len(requests), historyFailures=len(history_failed)))
     temp = SNAPSHOT.with_suffix(".tmp")
     with temp.open("w") as file:
         json.dump(info, file, separators=(",", ":"), allow_nan=False)
@@ -273,7 +443,7 @@ def overview(info):
     benchmark = quotes["NIFTY 50"]
     stocks, indices = [], {}
     for s, rows in quotes.items():
-        if not rows or rows[-1][0] != day or len(rows) < 51:
+        if not rows or rows[-1][0] != day or len(rows) < 51 or s in info["failed"]:
             continue
         if s in INDICES:
             indices[s] = rows[-253:]
@@ -331,12 +501,15 @@ def simulate(s, rows, benchmark, threshold, days, cost):
     return trades
 
 
-def backtest(info, symbol, threshold, days, cost):
+def backtest(info, symbol, threshold, days, cost, progress=None):
     quotes = info["quotes"]
     index = quotes["NIFTY 50"]
     bench = {row[0]: index[i-20:i+1] for i, row in enumerate(index) if i >= 20}
     trades = []
-    for s in UNIVERSE if symbol == "All" else GROUPS.get(symbol, [symbol]):
+    group = UNIVERSE if symbol == "All" else GROUPS.get(symbol, [symbol])
+    for i, s in enumerate(group):
+        if progress:
+            progress("Testing setup rules", 10 + 89*i//len(group))
         trades.extend(simulate(s, quotes.get(s, []), bench, threshold, days, cost))
     trades.sort(key=lambda t: t["end"], reverse=True)
     values = [t["net"] for t in trades]
@@ -347,8 +520,8 @@ def backtest(info, symbol, threshold, days, cost):
                 mean=statistics.mean(values) if values else 0, factor=wins/losses if losses else None)
 
 
-@lru_cache(maxsize=100)
-def fundamentals(symbol, day):
+@lru_cache(maxsize=600)
+def fundamentals(symbol, day, release=""):
     url = f"https://www.screener.in/company/{urllib.parse.quote(symbol)}/consolidated/"
     try:
         page = fetch(url).decode().split('id="top-ratios"')[1].split("</ul>")[0]
@@ -363,7 +536,7 @@ def fundamentals(symbol, day):
         return {}
 
 
-@lru_cache(maxsize=100)
+@lru_cache(maxsize=600)
 def news(symbol, hour):
     query = (UNIVERSE[symbol][0].removesuffix(" Ltd.") + " stock" if symbol else "Nifty NSE") + " when:7d"
     try:

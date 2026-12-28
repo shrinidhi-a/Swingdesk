@@ -10,5 +10,5 @@ if [[ ! -f frontend/dist/index.html ]]; then
   npm --prefix frontend ci
   npm --prefix frontend run build
 fi
-echo "Keep this window open for the 5 PM IST closing scan. Press Control-C to stop Swingdesk."
+echo "Keep this window open for daily research and closing checks from 3:45 PM IST. Press Control-C to stop Swingdesk."
 exec python3 -m backend.server --open

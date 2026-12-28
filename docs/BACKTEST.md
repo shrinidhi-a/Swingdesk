@@ -22,7 +22,7 @@ Both strategies lost money. The training period had 51 sessions with insufficien
 
 ## Market conditions · conditions-1.0
 
-**Overview → Market condition → How it’s calculated** shows the closing date, scan time in IST, coverage, score and inputs. The expected session rolls forward at 17:00 IST on trading days using the scanner’s holiday calendar. The rules below are research assumptions; the guidance leaves trading settings and positions unchanged.
+**Overview → Market condition → How it’s calculated** shows the closing date, scan time in IST, coverage, score and inputs. The expected session rolls forward on a complete exchange-confirmed close from 16:00 IST or at 17:00 IST on trading days using the scanner’s holiday calendar. The rules below are research assumptions; the guidance leaves trading settings and positions unchanged.
 
 | Closing indicator | +1 | −1 |
 | --- | --- | --- |

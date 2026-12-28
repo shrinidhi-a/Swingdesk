@@ -1,6 +1,6 @@
-import {useState,type FormEvent} from 'react'
+import {useEffect,useState,type FormEvent} from 'react'
 import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} from 'lucide-react'
-import {api,cash,date,num,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
+import {api,cash,date,num,replay,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
 import {Comparison} from './comparison'
 
@@ -63,11 +63,70 @@ export function Settings({data,save}:Props){
       <NumberBox name="allocation" label="Max per trade (%)" min={1} max={100} value={d.allocation}/></div>
     <p>Position size uses the lowest limit from available cash, allocation and planned stop risk. These are planning limits only. Gaps and costs can increase losses.</p>
     <label className="toggle"><input type="checkbox" name="auto" defaultChecked={d.auto}/>Automatic scans</label>
-    <p>The Nifty 500 closing scan runs at 5 PM IST on NSE trading days and catches up after restart. Manual scans also use completed sessions only. Manage stop orders with your broker.</p>
-    <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · Yahoo Finance daily prices · NSE daily reports for missing REIT history · Screener.in ratios · Google News. Prices may be revised. Review corporate actions manually.</p>
-    <p>Trade records are saved on the computer running Swingdesk. Opening a stock requests public company data. No broker access.</p></div>
+    <p>On NSE trading days, check reports at 3:45 PM IST, look for a complete close from 4 PM and reconcile at 5 PM. Retry missing data at 6 and 7 PM. Manage orders with your broker.</p>
+    <Health data={data}/>
+    <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · NSE closing reports · Yahoo Finance daily history. Review corporate actions manually.</p>
+    <p>Automatic scans also check index lists on weekends and request Screener.in ratios and Google News for watched and held stocks by company. Journal records stay on this server. No broker access.</p></div>
     <button className="btn primary">Save settings</button>
   </form>
+}
+
+type ResearchCheck={at:string;newsReady?:number;news?:number;ratiosReady?:number;ratios?:number;filings?:number;warning?:string;
+  changed?:string[];logos?:number;missing?:number}
+type HealthData={
+  date:string;expected:string;scanned:string;duration?:number;failed:string[];total:number;scored:number;dated:number
+  refresh?:{mode:string;official:number;requested:number;history:number;reports:number;historyFailures:number}
+  probe?:{available:number;date:string};next?:{label:string;at:string}
+  research:Record<string,ResearchCheck>
+}
+function stamp(at:string){return `${date(at.slice(0,10))} · ${at.slice(11,16)}`}
+function Health({data}:{data:Data}){
+  const [health,show]=useState<HealthData>(),[message,say]=useState(''),[waiting,wait]=useState(false)
+  const [attempt,bump]=useState(0)
+  const s=data.status
+  useEffect(()=>{
+    let active=true
+    api<HealthData>('data-health').then(h=>{if(active)show(h)}).catch(()=>{if(active)say('Unable to read refresh status.')})
+    return ()=>{active=false}
+  },[s,attempt,data.desk.auto])
+  async function run(task:string){
+    wait(true);say('')
+    try{
+      const market=['repair','close'].includes(task)
+      await api(market?'scan':'refresh',market?{job:task}:{task})
+      window.dispatchEvent(new Event('swingdesk:refresh'))
+      bump(n=>n+1)
+    }catch(e){say((e as Error).message)}finally{wait(false)}
+  }
+  const h=health,r=h?.refresh,n=h?.research.news,f=h?.research.fundamentals,l=h?.research.reference
+  const degraded=!!(s.error||h?.failed.length||h&&h.date<h.expected)
+  return <section className="health">
+    <div className="flex spread"><h2>Data health</h2>
+      <b className={degraded?'amber':'positive'}>{s.running?'Checking…':!h?'Loading…':degraded?'Degraded':'Current'}</b></div>
+    {h&&<>
+      <dl>
+        <dt>Confirmed close</dt><dd>{date(h.date,true)}</dd>
+        <dt>Stocks scored</dt><dd>{h.scored} / {h.total}</dd>
+        <dt>Dated fundamentals</dt><dd>{h.dated} / {h.total}</dd>
+        <dt>Last scan · IST</dt><dd>{stamp(h.scanned)}{h.duration!=null?` · ${h.duration}s`:''}</dd>
+        {r&&<><dt>NSE bars · last scan</dt><dd>{r.official} / {r.requested} requested</dd>
+          <dt>Downloads requested</dt><dd>{r.reports} reports · {r.history} histories</dd></>}
+        <dt>{h.next?.label||'Next check'} · IST</dt><dd>{h.next?stamp(h.next.at):'Paused'}</dd>
+        <dt>Daily backup · IST</dt><dd>{s.backupError?'Failed':s.backupAt?stamp(s.backupAt):'No backup reported'}</dd>
+        {n&&<><dt>News · {stamp(n.at)}</dt><dd>{n.news!=null?`${n.newsReady} / ${n.news} feeds`:'Unavailable'}</dd></>}
+        {f&&<><dt>Ratios · {stamp(f.at)}</dt><dd>{f.ratios!=null?`${f.ratiosReady} / ${f.ratios} tracked`:'Unavailable'}</dd></>}
+      </dl>
+      {h.probe&&<p>Provisional · {date(h.probe.date)} · {h.probe.available} of {h.total+4} daily bars available. Scores and alerts still use the confirmed close.</p>}
+      {!!r?.historyFailures&&<p className="amber">{r.historyFailures} history requests failed. Check coverage before relying on backtests.</p>}
+      {!!h.failed.length&&<p className="amber">Missing or unverified: {h.failed.join(', ')}</p>}
+      {s.error&&<p className="negative">{s.error}</p>}
+      {l?.changed&&<p>Index check · {stamp(l.at)} · {l.changed.length?`Review changes: ${l.changed.join(', ')}`:'Membership unchanged'}. {l.logos} logos staged · {l.missing} missing.</p>}
+      {[...new Set([n?.warning,f?.warning,l?.warning])].map(w=>w&&<p key={w} className="amber">{w}</p>)}
+    </>}
+    <div className="health-buttons">{[['close','Scan close'],['repair','Repair history'],['news','News'],['fundamentals','Fundamentals'],['reference','Index lists']].map(([task,label])=>
+      <button type="button" className="btn" key={task} disabled={waiting||s.running||s.researching} onClick={()=>run(task)}>{label}</button>)}</div>
+    <small role="status">{message|| (waiting||s.researching?'Refreshing…':'News and ratios cover your watchlist and open positions. Public ratios are for display only.')}</small>
+  </section>
 }
 
 function Metrics({values}:{values:[string,string,number?][]}){
@@ -137,7 +196,8 @@ export function Backtest({data}:{data:Data}){
       <button className={compare?'on':''} aria-pressed={compare} onClick={()=>choose(true)}>Compare portfolios</button>
       <button className={!compare?'on':''} aria-pressed={!compare} onClick={()=>choose(false)}>Original backtest</button>
     </div>
-    {compare?<Comparison close={data.market.date}/>:<Original data={data}/>}
+    <div className="test-pages" hidden={!compare}><Comparison close={data.market.date}/></div>
+    <div className="test-pages" hidden={compare}><Original data={data}/></div>
   </>
 }
 
@@ -145,11 +205,12 @@ function Original({data}:{data:Data}){
   const [result,set]=useState<Results>()
   const [busy,running]=useState(false),[error,fail]=useState('')
   const [limit,more]=useState(30)
+  const [progress,update]=useState('')
   return <>
     <form className="card test" onChange={()=>set(undefined)} onSubmit={async e=>{
       const {s,n}=fields(e)
-      running(true);fail('');more(30)
-      try{set(await api<Results>('backtest',{symbol:s('symbol'),days:n('days'),cost:n('cost'),threshold:n('threshold')}))}
+      running(true);fail('');more(30);set(undefined);update('')
+      try{set(await replay<Results>('backtest',{symbol:s('symbol'),days:n('days'),cost:n('cost'),threshold:n('threshold')},update))}
       catch(e){fail((e as Error).message)}finally{running(false)}
     }}>
       <div className="flex"><FlaskConical size={19} className="purple"/><h2>Test the setup rules</h2></div>
@@ -162,6 +223,7 @@ function Original({data}:{data:Data}){
       </fieldset>
       <p>Uses up to two years of daily bars and today’s constituent list, which can introduce survivorship bias. Next-day trigger only, filled at the higher of open or trigger. Skips openings at or above target. Gaps exit at open; ambiguous bars assume the stop first. Open trades at the end are excluded.</p>
       <p>One open trade per stock. Results are per trade with a flat percentage cost, without cash limits, dividends or tax adjustments. This is a historical simulation, not a portfolio return or forecast.</p>
+      {(busy||result)&&progress&&<p role="status">{progress}</p>}
       {error&&<p className="negative">{error}</p>}
     </form>
     {result&&<>

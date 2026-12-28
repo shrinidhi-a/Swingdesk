@@ -82,11 +82,14 @@ class ScanTests(unittest.TestCase):
                 patch.object(server, "state", return_value=dict(server.default_state(), watch=["ITC"])), \
                 patch.object(m, "snapshot", return_value=info), patch.object(m, "refresh_calendar"), \
                 patch.object(m, "now", side_effect=times) as now, \
-                patch.object(server, "start_scan", side_effect=lambda: calls.append(times[now.call_count-1]) or True), \
+                patch.object(server.refresh.research, "start", return_value=True), \
+                patch.object(server, "start_scan", side_effect=lambda mode: calls.append((mode,times[now.call_count-1])) or True), \
                 patch.object(server.time, "sleep", side_effect=[None]*(len(times)-1)+[StopIteration]):
             with self.assertRaises(StopIteration):
                 server.scheduler()
-        self.assertEqual(calls, [start.replace(hour=17)])
+        self.assertEqual(calls, [("probe", start.replace(hour=15,minute=45)),
+                                 *(("early", start.replace(hour=16,minute=i)) for i in range(0,60,15)),
+                                 ("close", start.replace(hour=17))])
 
     def test_manual_scan_only_accepts_close(self):
         with patch.object(server, "start_scan") as start:
@@ -95,7 +98,7 @@ class ScanTests(unittest.TestCase):
                     server.write_api("/api/scan", {"job": job})
             start.assert_not_called()
             server.write_api("/api/scan", {})
-            start.assert_called_once_with()
+            start.assert_called_once_with("close")
 
     def test_scan_failure_and_recovery(self):
         with patch.dict(server.status, running=True, rev=0), \
@@ -112,14 +115,17 @@ class ScanTests(unittest.TestCase):
             data = server.read_api("/api/desk")
             self.assertEqual(set(data), {"desk", "market", "status", "symbols", "companies", "today",
                                          "expected", "real", "paper", "recorded", "simulated"})
-            self.assertEqual(set(server.read_api("/api/status")), {"running", "error", "rev", "today", "expected"})
+            self.assertEqual(set(server.read_api("/api/status")), {"running", "error", "rev", "today", "expected",
+                             "marketRev", "deskRev", "researchRev", "researching"})
 
     def test_incomplete_feed_keeps_snapshot(self):
-        bars = [[str(i), 100, 110, 90, 100, 1] for i in range(60)]
+        clock = dt.datetime(2026,12,29,17,tzinfo=m.IST)
+        bars = [[(clock.date()-dt.timedelta(days=i)).isoformat(), 100, 110, 90, 100, 1] for i in reversed(range(60))]
         updates = dict.fromkeys([*m.INDICES, *m.UNIVERSE])
         updates["NIFTY 50"] = bars
         with tempfile.TemporaryDirectory() as temp, patch.object(m, "SNAPSHOT", Path(temp)/"market.json"), \
-                patch.object(m, "refresh_calendar"), patch.object(m, "collect", return_value=updates), \
+                patch.object(m, "CALENDAR", Path(temp)/"holidays.json"), patch.object(m, "now", return_value=clock), \
+                patch.object(m, "collect", side_effect=[{}, updates]), \
                 patch.object(m, "supplement_reits"):
             m.SNAPSHOT.write_text('{"quotes":{}}')
             with self.assertRaisesRegex(RuntimeError, "Incomplete feed"):

@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {ArrowRight,Bell,BookOpen,Bookmark,BriefcaseBusiness,CalendarDays,ChartNoAxesColumn,Check,ChevronRight,CircleAlert,FlaskConical,LayoutGrid,Menu,PanelLeft,Plus,Radar,RefreshCw,ScanLine,Search,Settings2,WifiOff,X} from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
-import {alerts,api,date,signed,tone,type Data,type Modal,type Save,type Status} from './lib'
+import {alerts,api,date,loadMarket,signed,tone,type Data,type Modal,type Save,type Status,type Personal} from './lib'
 import {Breadth,PriceChart} from './charts'
 import {MarketCondition} from './conditions'
 import {Detail,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
@@ -45,7 +45,7 @@ function Sectors({data,go}:Props){
         <b className={tone(s.change)}>{signed(s.change)}</b></div>)}
       <button className="link" onClick={()=>go('Screener')}>Explore sectors <ArrowRight size={15}/></button>
     </section>
-    <section className="card"><Research/></section>
+    <section className="card"><Research revision={data.status.researchRev}/></section>
   </div>
 }
 function Feed({data,save,open}:Props){
@@ -69,56 +69,85 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
   const [busy,running]=useState(false),[offline,disconnect]=useState(false)
   const [pop,setPop]=useState(''),[error,setError]=useState('')
   const [collapsed,collapse]=useState(false),[mobile,menu]=useState(false)
-  const version=useRef(-1), today=useRef(''), expected=useRef(''), wasRunning=useRef(false),saving=useRef(false)
+  const current=useRef<Data|undefined>(undefined),saving=useRef(false)
+  const [visitedTest,visitTest]=useState(false)
+  const check=useRef(()=>{})
   const notify=(text:string)=>setPop(text)
   function accept(d:Data){
-    version.current=d.status.rev
-    today.current=d.today
-    expected.current=d.expected
+    current.current=d
     setData(d)
     running(d.status.running)
     disconnect(false)
   }
   function open(m?:Modal){setError('');show(m);menu(false)}
-  function go(p:string){open();setPage(p);window.scrollTo(0,0)}
+  function go(p:string){open();if(p==='Backtest')visitTest(true);setPage(p);window.scrollTo(0,0)}
   async function scan(){
     running(true)
-    try{await api('scan',{});wasRunning.current=true}
+    try{await api('scan',{});check.current()}
     catch(e){running(false);notify((e as Error).message)}
   }
   useEffect(()=>{
+    let timer=0,active=true,loading=false,again=false
     async function refresh(){
+      window.clearTimeout(timer)
+      if(!active||document.hidden)return
+      if(loading){again=true;return}
+      loading=true
+      let delay=3000
       try{
         const s=await api<Status>('status')
-        setData(d=>d&&d.status.backupError!==s.backupError?{...d,status:{...d.status,backupError:s.backupError}}:d)
-        if(version.current!==s.rev || today.current!==s.today || (s.expected&&expected.current!==s.expected) || wasRunning.current&&!s.running){
-          accept(await api<Data>('desk'))
-          if(wasRunning.current&&!s.running)notify(s.error?'Scan finished · check data warnings':'Scan complete')
+        const old=current.current
+        const [market,personal]=await Promise.all([
+          s.marketRev!==old?.status.marketRev?loadMarket():undefined,
+          s.deskRev!==old?.desk.rev?api<Personal>('portfolio'):undefined
+        ])
+        if(!active)return
+        if(market&&market.marketRev!==s.marketRev){again=true;return}
+        // A save may have returned while the market was loading.
+        if(current.current!==old){again=true;return}
+        if(market||personal||JSON.stringify(old?.status)!==JSON.stringify(s)){
+          accept({...old!,...market,...personal,status:s,today:s.today,expected:s.expected})
+          if(old?.status.running&&!s.running)notify(s.error?'Scan finished · check data warnings':'Closing check complete')
         }
-        wasRunning.current=s.running
         running(s.running)
         disconnect(false)
-      }catch{disconnect(true)}
+        if(!s.running&&!s.researching)delay=60000
+      }catch{disconnect(true);delay=10000}
+      finally{
+        loading=false
+        if(active&&!document.hidden)timer=window.setTimeout(refresh,again?0:delay)
+        again=false
+      }
     }
+    check.current=refresh
     refresh()
-    const timer=setInterval(refresh,3000)
+    document.addEventListener('visibilitychange',refresh)
+    window.addEventListener('online',refresh)
+    window.addEventListener('swingdesk:refresh',refresh)
     function keys(e:KeyboardEvent){
-      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k' && version.current>=0){e.preventDefault();open({kind:'Search stocks'})}
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k' && current.current?.market){e.preventDefault();open({kind:'Search stocks'})}
       if(e.key==='Escape')menu(false)
     }
     window.addEventListener('keydown',keys)
-    return ()=>{clearInterval(timer);window.removeEventListener('keydown',keys)}
+    return ()=>{
+      active=false;clearTimeout(timer)
+      window.removeEventListener('keydown',keys)
+      document.removeEventListener('visibilitychange',refresh)
+      window.removeEventListener('online',refresh)
+      window.removeEventListener('swingdesk:refresh',refresh)
+    }
   },[])
   useEffect(()=>{const t=setTimeout(()=>setPop(''),3500);return()=>clearTimeout(t)},[pop])
   const save:Save=async (action,fields,message)=>{
     if(saving.current)return false
     saving.current=true
     try{
-      accept(await api<Data>(action,{rev:data!.desk.rev,...fields}))
+      const updated=await api<Partial<Personal>&Pick<Personal,'desk'>>(action,{rev:data!.desk.rev,...fields,partial:true})
+      if(current.current&&current.current.desk.rev<updated.desk.rev)accept({...current.current,...updated})
       if(!['watch','read'].includes(action))open()
       if(message)notify(message)
       return true
-    }catch(e){const msg=(e as Error).message;modal?setError(msg):notify(msg);return false}
+    }catch(e){check.current();const msg=(e as Error).message;modal?setError(msg):notify(msg);return false}
     finally{saving.current=false}
   }
   if(!data?.market)return <div className="loading"><img src="/mark.svg" width={42}/><h2>Swingdesk</h2>
@@ -151,7 +180,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
       <div className="aside-foot">
         <button className="auto" onClick={()=>open({kind:'Settings'})}>
           <div><Radar size={18}/><b>Auto-scan</b><i className={desk.auto&&!offline?'green':''}/></div>
-          <small>{busy?'Scanning…':!desk.auto?'Paused':offline?'Disconnected':'Trading days · 5 PM IST'}</small>
+          <small>{busy?'Scanning…':!desk.auto?'Paused':offline?'Disconnected':'From 3:45 PM IST'}</small>
         </button>
         <button className="nav-item" title="Settings" onClick={()=>open({kind:'Settings'})}><Settings2 size={19}/><span>Settings</span></button>
       </div>
@@ -187,14 +216,14 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         {['Overview','Screener','Watchlist'].includes(page)&&<Scanner {...props} key={page} mode={page}/>}
         {page==='Overview'&&<Sectors {...props}/>}
         {book&&<Book {...props} journal={page==='Trade journal'}/>}
-        {page==='Backtest'&&<Backtest data={data}/>}
+        {visitedTest&&<div className="test-pages" hidden={page!=='Backtest'}><Backtest key={data.status.marketRev} data={data}/></div>}
         {page==='Alerts'&&<Feed {...props}/>}
-        <footer>Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>
+        <footer>NSE · Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>
       </main>
     </div>
     {modal&&<Dialog key={modal.kind} title={modal.kind==='detail'?'Stock details':modal.kind} close={()=>open()}>
       {error&&<div className="banner caution" role="alert">{error}</div>}
-      {modal.kind==='detail'&&modal.symbol&&(stock?<Detail key={stock.symbol+market.scanned} {...props} s={stock}/>:<PendingDetail {...props} s={data.companies[modal.symbol]}/>)}
+      {modal.kind==='detail'&&modal.symbol&&(stock?<Detail key={stock.symbol+data.status.marketRev} {...props} s={stock}/>:<PendingDetail {...props} s={data.companies[modal.symbol]}/>)}
       {modal.kind==='Search stocks'&&<StockSearch {...props}/>}
       {modal.kind==='Log trade'&&<TradeForm {...props} modal={modal} setPaper={setPaper}/>}
       {modal.kind==='Settings'&&<Settings {...props}/>}

@@ -121,8 +121,7 @@ export function Breadth({market}:{market:Market}){
   </section>
 }
 
-export function Spark({rows}:{rows:Bar[]}){
-  const vals=rows.slice(-20).map(r=>r[4])
+export function Spark({vals}:{vals:number[]}){
   const min=Math.min(...vals), max=Math.max(...vals)
   const points=vals.map((v,i)=>`${i*4.4},${26-23*(v-min)/(max-min||1)}`).join(' ')
   const id=useId()

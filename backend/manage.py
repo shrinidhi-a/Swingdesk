@@ -147,6 +147,10 @@ def backup_loop():
     while True:
         try:
             daily(m.now())
+            latest = max(BACKUPS.glob("daily-*.sdb"), default=None)
+            if latest:
+                stamp = dt.datetime.strptime(latest.name, "daily-%Y%m%d-%H%M%S-%f.sdb")
+                server.status["backupAt"] = stamp.replace(tzinfo=m.IST).isoformat()
             server.status["backupError"] = False
         except Exception:
             server.status["backupError"] = True

@@ -62,9 +62,10 @@ class AccessTests(IsolatedData):
                                     environ_overrides={"REMOTE_ADDR": "192.0.2.1"}).status_code, 200)
 
     def test_no_anonymous_access(self):
-        for name in ("desk", "research", "status", "strategies"):
+        for name in ("desk", "research", "status", "strategies", "data-health", "portfolio", "watchlist",
+                     "journal", "alerts", "market", "stocks", "stock", "run"):
             self.assertEqual(self.client.get("/api/"+name, base_url=self.site).status_code, 401)
-        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare"):
+        for name in ("watch", "settings", "scan", "fill", "remove", "backtest", "compare", "refresh"):
             self.assertEqual(self.post(name, {}).status_code, 401)
         self.assertEqual(self.client.get("/data/desk.json", base_url=self.site).status_code, 404)
 

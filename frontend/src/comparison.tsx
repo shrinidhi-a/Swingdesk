@@ -1,6 +1,6 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Download,FlaskConical,Play} from 'lucide-react'
-import {api,cash,date,num,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
+import {api,cash,date,num,replay,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
 import {ScoreStudy,type Ranking,type Study} from './scoring'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
@@ -37,6 +37,7 @@ const fields=[
 export function Comparison({close}:{close:string}){
   const [options,load]=useState<Options>(),[run,setRun]=useState<Run>()
   const [busy,setBusy]=useState(false),[error,fail]=useState('')
+  const [progress,update]=useState('')
   const [pair,setPair]=useState(['baseline','breakout'])
   const [group,setGroup]=useState('Nifty 500')
   useEffect(()=>{api<Options>('strategies').then(load).catch(e=>fail(e.message))},[])
@@ -47,10 +48,10 @@ export function Comparison({close}:{close:string}){
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     const form=new FormData(e.currentTarget)
-    setBusy(true);fail('');setRun(undefined)
+    setBusy(true);fail('');setRun(undefined);update('')
     try{
-      setRun(await api<Run>('compare',{universe:group,strategies:pair,start:form.get('start'),end:form.get('end'),
-        ...Object.fromEntries(fields.map(([key])=>[key,Number(form.get(key))]))}))
+      setRun(await replay<Run>('compare',{universe:group,strategies:pair,start:form.get('start'),end:form.get('end'),
+        ...Object.fromEntries(fields.map(([key])=>[key,Number(form.get(key))]))},update))
     }catch(e){fail((e as Error).message)}finally{setBusy(false)}
   }
   return <>
@@ -93,6 +94,7 @@ export function Comparison({close}:{close:string}){
         <button className="btn primary" disabled={busy||pair[0]===pair[1]}><Play size={16}/>{busy?'Simulating…':'Run comparison'}</button>
       </div>
       {pair[0]===pair[1]&&<p role="alert">Choose two different strategies.</p>}
+      {(busy||run)&&progress&&<p role="status">{progress}</p>}
       {error&&<p className="negative" role="alert">{error}</p>}
     </form>
     {run&&<Report run={run} names={names}/>}
