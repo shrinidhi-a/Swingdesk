@@ -5,7 +5,17 @@ export type Stock = Company & {
   setup:'Breakout'|'Pullback'|'Near breakout'|'Momentum'|'Weak trend'; eligible:boolean; sma20:number; sma50:number; vol:number; relative:number; rsi:number;
   checks:[string,number,boolean][]; entry:number; stop:number; target:number
 }
-export type Market = {date:string; scanned:string; failed:string[]; indices:Record<string,Bar[]>; stocks:Stock[]}
+export type ConditionLabel='Bullish'|'Sideways'|'Bearish'|'Insufficient data'
+export type Reading={
+  date:string;prior:string|null;label:ConditionLabel;score:number|null;problems:string[]
+  votes:Partial<Record<'trend'|'vix'|'breadth'|'participation',number>>
+  vixDate:string|null;membership:string|null;close:number|null;sma20:number|null;sma50:number|null;vix:number|null
+  up:number;down:number;flat:number;above:number;count:number;total:number;breadth:number|null;participation:number|null
+}
+export type Condition=Reading & {version:string;expected:string;limits:{
+  weak:number;strong:number;lowVix:number;highVix:number;votes:number;coverage:number;window:number
+}}
+export type Market = {date:string; scanned:string; failed:string[]; indices:Record<string,Bar[]>; stocks:Stock[];condition:Condition|null}
 export type Fill = {
   id:string; symbol:string; paper:boolean; day:string; qty:number; remaining:number;
   price:number; fees:number; side:string; stop:number; target:number; note:string; pnl:number|null
@@ -13,7 +23,7 @@ export type Fill = {
 export type Desk = {
   rev:number; capital:number; risk:number; allocation:number; auto:boolean; read:string[]; watch:string[]
 }
-export type Status = {running:boolean; job:string; rev:number; error:string; intradayError:string; today:string; backupError?:boolean; marketOpen?:boolean}
+export type Status = {running:boolean; job:string; rev:number; error:string; intradayError:string; today:string; backupError?:boolean; marketOpen?:boolean;expected?:string}
 export type Quote = {price:number; high:number; low:number; change:number; at:string}
 export type Data = {desk:Desk; market:Market; today:string; expected:string; symbols:string[];
   companies:Record<string,Company>;

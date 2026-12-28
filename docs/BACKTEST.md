@@ -1,4 +1,4 @@
-# Portfolio comparisons · portfolio-1.0
+# Portfolio comparisons · portfolio-1.1
 
 Use **Backtest → Compare portfolios** to compare two long-only rules. All accounts are simulated in memory using completed daily bars. The comparison never reads journal balances, places orders, changes the scanner or writes to either book.
 
@@ -19,6 +19,30 @@ Example from the 24 December 2026 snapshot, current constituent list, held-out e
 | Nifty 50 price index | +5.35% | −10.26% | — |
 
 Both strategies lost money. The training period had 51 sessions with insufficient coverage for new entries. Earlier research also used some of these dates. A chronological split cannot make previously examined history genuinely unseen. Freeze the rules before evaluating fresh data.
+
+## Market conditions · conditions-1.0
+
+**Overview → Market condition → How it’s calculated** shows the closing date, scan time in IST, coverage, score and inputs. The expected session rolls forward at 17:00 IST on trading days using the scanner’s holiday calendar. Intraday prices never enter this score. The rules below are research assumptions; the guidance leaves trading settings and positions unchanged.
+
+| Closing indicator | +1 | −1 |
+| --- | --- | --- |
+| Nifty 50 trend | Close > SMA20 > SMA50 | Close < SMA20 < SMA50 |
+| India VIX | ≤15 | ≥20 |
+| Advancing share, counting unchanged stocks as half | ≥60% | ≤40% |
+| Share closing strictly above its own SMA50 | ≥60% | ≤40% |
+
+SMA20 and SMA50 average the last 20 and 50 session closes respectively, including the signal close. Other readings contribute zero. A total of +2 or higher is **Bullish**, −2 or lower is **Bearish**, and −1 through +1 is **Sideways**.
+
+Both breadth measures use the same Nifty 500 stocks with 50 consecutive valid sessions, even when trading a smaller index. At least 450 must qualify. The detector reports **Insufficient data** for low coverage, missing Nifty history, a stale dashboard close, a missing same-day VIX, or a dated Nifty 500 list that begins too late. It never substitutes a prior VIX. Current constituents introduce survivorship bias unless dated lists and matching histories are supplied.
+
+**Backtest → Market conditions at entry** groups unfiltered closed trades by the preceding session’s reading. Session counts include days with no trades. The two additional simulations use the same signals, rankings, costs and exit rules, each with separate cash and holdings:
+
+- **Scale by condition** uses normal risk and allocation limits for bullish entries, halves both limits for sideways entries and skips bearish entries.
+- **Bullish only** takes new entries only after a bullish close. Both filters skip new entries on insufficient data. Neither changes existing exits. Walk-forward uses the same selections as the unfiltered account.
+
+The export includes thresholds, daily evidence, condition labels on unfiltered trades, and performance and equity curves for the filters. Each period’s `conditions[i]` uses `dates[i]` to govern entries on `dates[i+1]`. The input fingerprint now includes broad membership, prices and VIX.
+
+On the example above, 60 of 177 test sessions followed bullish closes, 97 sideways and 20 bearish. Breakout returned +4.11% with scaling and +7.35% with bullish-only entries, with maximum drawdowns of −4.09% and −2.50%. The same filters lost 6.80% and 5.24% respectively in training. These results come from a single, previously explored sample.
 
 ## Signal rules
 
@@ -57,4 +81,4 @@ By default the scanner has today's constituents only, so survivorship bias appli
 
 These are illustrative timestamps. Supply verified, timezone-aware ISO timestamps with `T`, keyed by scanner symbol. The first benchmark session opening strictly after publication uses the event (09:15 IST, regular sessions). Events need a previous benchmark session. Without timestamps the rule is disabled; both periods need at least one usable member event. Incomplete archives can bias results.
 
-An optional `members` object maps index names such as `Nifty 50` to objects keyed by `YYYY-MM-DD`. Each value must be the **full** list of unique symbols for that index, effective and known by that close. The latest snapshot on or before each signal date applies, and the first must cover the initial signal date. Former constituents require matching historical bars in the price snapshot; missing names reduce coverage. The scheduled scanner only downloads today's list. Dated lists alone cannot remove all survivorship bias. No market-condition breakdown is available until the regime classifier in issue #2.
+An optional `members` object maps index names such as `Nifty 50` to objects keyed by `YYYY-MM-DD`. Each value must be the **full** list of unique symbols for that index, effective and known by that close. The latest snapshot on or before each signal date applies, and the first must cover the initial signal date for the selected trading universe. Former constituents require matching historical bars in the price snapshot; missing names reduce coverage. The scheduled scanner only downloads today's list. Dated lists alone cannot remove all survivorship bias.

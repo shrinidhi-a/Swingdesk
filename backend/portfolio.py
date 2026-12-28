@@ -6,10 +6,10 @@ from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable
 
-from . import market as m
+from . import conditions, market as m
 
 
-VERSION = "portfolio-1.0"
+VERSION = "portfolio-1.1"
 MIN_COVERAGE = .8
 SERVICE_RATE = .0000307 + .000001  # Exchange and SEBI
 GST_MULTIPLIER = 1.18
@@ -73,7 +73,8 @@ def sources():
                 raise ValueError
             members[group] = {}
             for date, symbols in snapshots.items():
-                if (not isinstance(symbols, list) or len(set(symbols)) != len(m.GROUPS[group])
+                if (not isinstance(symbols, list) or len(symbols) != len(m.GROUPS[group])
+                        or len(set(symbols)) != len(symbols)
                         or not all(isinstance(s, str) and s and s not in m.INDICES for s in symbols)):
                     raise ValueError
                 members[group][day(date)] = sorted(symbols)
@@ -87,7 +88,7 @@ def sources():
                     raise ValueError
                 earnings.setdefault(symbol, []).append(published.astimezone(m.IST).isoformat())
         return members, earnings
-    except (AttributeError, TypeError, ValueError, OverflowError) as exc:
+    except (AttributeError, TypeError, ValueError, OverflowError, OSError) as exc:
         raise ValueError("Check index lists and publication timestamps in backtest-inputs.json.") from exc
 
 
@@ -156,7 +157,7 @@ class Portfolio:
         self.equity = [self.cash]
         self.skipped = self.stale = 0
 
-    def enter(self, strategy, ranked, bars):
+    def enter(self, strategy, ranked, bars, condition, scale):
         # Reserve slots and cash in signal order BEFORE consulting next-session bars.
         c = self.config
         free = c["slots"] - len(self.book)
@@ -165,7 +166,7 @@ class Portfolio:
         for symbol, plan in ranked:
             if symbol in self.book:
                 continue
-            budget = min(available, equity * c["allocation"] / 100)
+            budget = min(available, equity * c["allocation"] * scale / 100)
             if free <= 0 or budget < plan["entry"]:
                 self.skipped += 1
                 continue
@@ -181,18 +182,19 @@ class Portfolio:
             # Include delivery charges in the cash reservation even for day exits.
             rate = DELIVERY_STT + DELIVERY_STAMP + SERVICE_RATE * GST_MULTIPLIER
             max_qty = (budget - c["brokerage"] * GST_MULTIPLIER) / (price * (1 + rate))
-            qty = int(min(max_qty, equity * c["risk"] / 100 / loss))
+            qty = int(min(max_qty, equity * c["risk"] * scale / 100 / loss))
             if qty < 1:
                 self.skipped += 1
                 continue
             fee = costs(price * qty, True, c["brokerage"])
             self.cash = round(self.cash - price * qty - fee, 2)
-            self.book[symbol] = dict(symbol=symbol, strategy=strategy, signal=plan["day"],
+            self.book[symbol] = dict(symbol=symbol, strategy=strategy, signal=plan["day"], condition=condition,
                                      start=bar[0], qty=qty, entry=price, stop=plan["stop"],
                                      target=plan["target"], buyFee=fee, mark=price, age=0)
 
-    def step(self, strategy, ranked, bars, last):
-        self.enter(strategy, ranked, bars)
+    def step(self, strategy, ranked, bars, last, condition=conditions.UNKNOWN, scale=1):
+        if scale:
+            self.enter(strategy, ranked, bars, condition, scale)
         broker = self.config["brokerage"]
         for symbol, pos in list(self.book.items()):
             pos["age"] += 1
@@ -222,7 +224,12 @@ class Portfolio:
         def mean(items):
             return round(sum(items) / len(items), 2) if items else None
 
-        return dict(**performance(self.equity), trades=self.trades, open=list(self.book.values()),
+        groups = {}
+        for label in conditions.LABELS:
+            pnl = [t["pnl"] for t in self.trades if t.get("condition", conditions.UNKNOWN) == label]
+            groups[label] = dict(trades=len(pnl), pnl=round(sum(pnl), 2), expectancy=mean(pnl),
+                                 winRate=round(100 * sum(v > 0 for v in pnl) / len(pnl), 2) if pnl else None)
+        return dict(**performance(self.equity), trades=self.trades, open=list(self.book.values()), byCondition=groups,
                     cash=self.cash, skipped=self.skipped, stale=self.stale,
                     factor=round(sum(wins) / -sum(losses), 3) if losses else None,
                     winRate=round(100 * len(wins) / len(values), 2) if values else None,
@@ -237,13 +244,35 @@ def performance(curve):
     return dict(equity=curve, net=round(m.pct(curve[-1], curve[0]), 3), drawdown=round(drawdown, 3))
 
 
+class Comparison:
+    """Run the same ranked signals and exits under independent entry budgets."""
+    def __init__(self, config):
+        self.base = Portfolio(config)
+        self.alternatives = {k: Portfolio(config) for k in conditions.POLICIES}
+
+    def step(self, strategy, ranked, bars, last, label):
+        self.base.step(strategy, ranked, bars, last, label)
+        for name, account in self.alternatives.items():
+            account.step(strategy, ranked, bars, last, label, conditions.POLICIES[name][label])
+
+    def report(self):
+        alternatives = {name: dict(**performance(account.equity), trades=len(account.trades),
+                                   stale=account.stale, open=len(account.book))
+                        for name, account in self.alternatives.items()}
+        return dict(**self.base.report(), policies=alternatives)
+
+
 def build_signals(info, config, members, earnings, index, first, last):
     group, pair = config["universe"], config["strategies"]
     snapshots = members.get(group, {index[0][0]: m.GROUPS[group]})
     dates = sorted(snapshots)
     if dates[0] > index[first - 1][0]:
         raise ValueError("Membership history starts too late. Choose a later start date.")
-    symbols = sorted(set().union(*snapshots.values()))
+    selected = set().union(*snapshots.values())
+    broad = members.get("Nifty 500", {})
+    detector = conditions.Detector(info["quotes"], broad)
+    breadth_symbols = set().union(*broad.values()) if broad else set(m.GROUPS["Nifty 500"])
+    symbols = sorted(selected | breadth_symbols)
     timeline = {b[0]: i for i, b in enumerate(index)}
     bars = [{} for _ in index]
     events = set()
@@ -253,13 +282,13 @@ def build_signals(info, config, members, earnings, index, first, last):
     def record(value):
         digest.update(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
 
-    record([index, snapshots, earnings])
+    record([index, snapshots, earnings, broad or sorted(breadth_symbols), detector.vix])
     for symbol in symbols:
         rows = info["quotes"].get(symbol, [])
         record([symbol, rows])
         for row in rows:
             i = timeline.get(row[0])
-            if i is not None and row[5] > 0 and 0 < row[3] <= min(row[1], row[4]) <= max(row[1], row[4]) <= row[2]:
+            if i is not None and conditions.valid(row):
                 bars[i][symbol] = row
         for stamp in earnings.get(symbol, []):
             i = bisect_right(openings, stamp)
@@ -271,15 +300,8 @@ def build_signals(info, config, members, earnings, index, first, last):
     shocks = []
     for i in range(last + 1):
         # Missing sessions and possible splits reset the lookback going forward only.
-        current = {}
-        for symbol, row in bars[i].items():
-            rows = history.get(symbol, [])
-            if rows and max(abs(row[j] / rows[-1][4] - 1) for j in (1, 4)) >= .30:
-                shocks.append([symbol, row[0]])
-                rows = []
-            rows.append(row)
-            current[symbol] = rows
-        history = current
+        history, resets = conditions.advance(history, bars[i])
+        shocks.extend(item for item in resets if item[0] in selected)
         if i < first - 1 or i == last:
             continue
         eligible = snapshots[dates[bisect_right(dates, index[i][0]) - 1]]
@@ -307,7 +329,8 @@ def build_signals(info, config, members, earnings, index, first, last):
                 choices.clear()
             else:
                 choices.sort(key=lambda item: (-item[1]["relative"], item[0]))
-        signals.append((ranked, bars[i+1], ready, releases if ready >= len(eligible) * MIN_COVERAGE else 0))
+        reading = detector.measure(index[i+1-conditions.LIMITS["window"]:i+1], history, index[i][0])
+        signals.append((ranked, bars[i+1], ready, releases if ready >= len(eligible) * MIN_COVERAGE else 0, reading))
     return signals, dict(fingerprint=digest.hexdigest(), shocks=shocks, historical=group in members,
                          universeSize=len(m.GROUPS[group]), warmup=needed, events=sum(s[3] for s in signals))
 
@@ -330,40 +353,43 @@ def compare(info, raw):
         raise ValueError("Need usable timestamped earnings in both training and held-out periods.")
 
     def period(start, end, prior=None):
-        portfolios = {key: Portfolio(config) for key in pair}
-        forward = Portfolio(config)
+        portfolios = {key: Comparison(config) for key in pair}
+        forward = Comparison(config)
         folds = []
         boundaries = [start + (end - start) * j // 3 for j in range(4)]
         for j in range(start, end):
-            ranked, bars, _, _ = signals[j]
+            ranked, bars, _, _, reading = signals[j]
             if prior:
                 if j in boundaries:
                     # Expanding training window: no current-fold prices enter selection.
-                    scores = {k: prior[k]["equity"][-1] * portfolios[k].equity[-1]
+                    scores = {k: prior[k]["equity"][-1] * portfolios[k].base.equity[-1]
                               / config["capital"] ** 2 for k in pair}
                     leader = max(pair, key=scores.get)
                     stop = boundaries[len(folds) + 1]
                     folds.append(dict(through=dates[first+j-1], start=dates[first+j],
                                       end=dates[first+stop-1], leader=leader,
                                       returns={k: round((v-1)*100, 3) for k, v in scores.items()}))
-                forward.step(leader, ranked[leader], bars, j == end - 1)
+                forward.step(leader, ranked[leader], bars, j == end - 1, reading["label"])
             for key, portfolio in portfolios.items():
-                portfolio.step(key, ranked[key], bars, j == end - 1)
+                portfolio.step(key, ranked[key], bars, j == end - 1, reading["label"])
         window = index[first+start-1:first+end]
         benchmark = performance([round(config["capital"] * b[4] / window[0][4], 2) for b in window])
         if prior:
             portfolios["walk"] = forward
             for fold, a, b in zip(folds, boundaries, boundaries[1:]):
-                base = forward.equity[a-start]
-                fold["net"] = round(m.pct(forward.equity[b-start], base), 3) if base > 0 else None
+                base = forward.base.equity[a-start]
+                fold["net"] = round(m.pct(forward.base.equity[b-start], base), 3) if base > 0 else None
         ready = [s[2] for s in signals[start:end]]
         return dict(dates=[b[0] for b in window], folds=folds, benchmark=benchmark, coverage=ready,
+                    conditions=[s[4] for s in signals[start:end]],
                     paused=sum(n < coverage["universeSize"] * MIN_COVERAGE for n in ready),
                     results={k: v.report() for k, v in portfolios.items()})
 
     training = period(0, split)
     heldout = period(split, count, training["results"])
     return dict(version=VERSION, config=config, data=coverage, training=training, heldout=heldout,
+                conditions=dict(version=conditions.VERSION, limits=conditions.LIMITS,
+                                historical="Nifty 500" in members, policies=conditions.POLICIES),
                 assumptions=dict(benchmark="Nifty 50 price index", minCoverage=MIN_COVERAGE,
                                  order="20-session relative strength descending, symbol ascending",
                                  entry="Next session, higher of trigger or open, cancel at target",

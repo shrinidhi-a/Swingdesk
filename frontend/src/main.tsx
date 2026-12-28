@@ -5,6 +5,7 @@ import '@fontsource-variable/inter'
 import './style.css'
 import {alerts,api,date,signed,tone,type Data,type Modal,type Save,type Status} from './lib'
 import {Breadth,PriceChart} from './charts'
+import {MarketCondition} from './conditions'
 import {Detail,Intraday,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
 import {Backtest,Book,Levels,Mode,Settings,TradeForm} from './trading'
 import {Access,SignOut} from './session'
@@ -69,11 +70,12 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
   const [marketOpen,setMarketOpen]=useState(false)
   const [pop,setPop]=useState(''),[error,setError]=useState('')
   const [collapsed,collapse]=useState(false),[mobile,menu]=useState(false)
-  const version=useRef(-1), today=useRef(''), wasRunning=useRef(false),saving=useRef(false)
+  const version=useRef(-1), today=useRef(''), expected=useRef(''), wasRunning=useRef(false),saving=useRef(false)
   const notify=(text:string)=>setPop(text)
   function accept(d:Data){
     version.current=d.status.rev
     today.current=d.today
+    expected.current=d.expected
     setData(d)
     running(d.status.running)
     disconnect(false)
@@ -91,7 +93,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         const s=await api<Status>('status')
         setMarketOpen(!!s.marketOpen)
         setData(d=>d&&d.status.backupError!==s.backupError?{...d,status:{...d.status,backupError:s.backupError}}:d)
-        if(version.current!==s.rev || today.current!==s.today || wasRunning.current&&!s.running){
+        if(version.current!==s.rev || today.current!==s.today || (s.expected&&expected.current!==s.expected) || wasRunning.current&&!s.running){
           accept(await api<Data>('desk'))
           if(wasRunning.current&&!s.running)notify(s.error||s.intradayError?'Scan finished · check data warnings':'Scan complete')
         }
@@ -181,7 +183,10 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         </div>
         {warning&&<div className="banner caution">{offline?<WifiOff size={17}/>:<CircleAlert size={17}/>}{warning}</div>}
         {data.status.backupError&&<div className="banner caution" role="alert"><CircleAlert size={17}/>Automatic backup failed. Check server logs and available storage.</div>}
-        {page==='Overview'&&<div className="charts"><PriceChart series={market.indices}/><Breadth market={market}/></div>}
+        {page==='Overview'&&<>
+          <MarketCondition market={market} offline={offline}/>
+          <div className="charts"><PriceChart series={market.indices}/><Breadth market={market}/></div>
+        </>}
         {intraday&&<Intraday {...props}/>}
         {['Overview','Screener','Watchlist'].includes(page)&&<Scanner {...props} key={page} mode={page}/>}
         {page==='Overview'&&<Sectors {...props}/>}

@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
-from . import portfolio
+from . import conditions, portfolio
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -217,10 +217,19 @@ def dashboard():
         real, recorded = ledger(desk["fills"])
         paper, simulated = ledger(desk["fills"], True)
         clock = m.now()
+        expected = m.expected_close(clock)
+        market = m.overview(info) if info else None
+        if market:
+            try:
+                members, _ = portfolio.sources()
+                market["condition"] = conditions.current(info, expected, members.get("Nifty 500", {}))
+            except ValueError:
+                # A malformed optional research input must not block access to the journal.
+                market["condition"] = None
         return dict(desk=desk, real=real, recorded=recorded, paper=paper, simulated=simulated,
-                    market=m.overview(info) if info else None, status=status.copy(),
+                    market=market, status=status.copy(),
                     symbols=sorted(m.UNIVERSE), today=clock.date().isoformat(),
-                    intraday=m.intraday(clock), expected=m.expected_close(clock),
+                    intraday=m.intraday(clock), expected=expected,
                     companies={s: dict(symbol=s, name=name, sector=sector, size=m.SIZES[s])
                                for s, (name, sector) in m.UNIVERSE.items()})
 
@@ -232,7 +241,8 @@ def read_api(path, symbol=""):
         return dashboard()
     if path == "/api/status":
         clock = m.now()
-        return dict(status, today=clock.date().isoformat(), marketOpen=m.market_open(clock))
+        return dict(status, today=clock.date().isoformat(), marketOpen=m.market_open(clock),
+                    expected=m.expected_close(clock))
     if path == "/api/history":
         check(symbol in m.UNIVERSE)
         return m.snapshot().get("quotes", {}).get(symbol, [])[-253:]

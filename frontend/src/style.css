@@ -81,6 +81,37 @@ main{max-width:1590px;margin:auto;padding:29px var(--gutter) 20px;display:flex;f
 .subtitle{margin-top:6px;font-size:13px;gap:7px;color:#70798c}
 .actions{gap:12px}
 .card{border:1px solid var(--border);background:white;box-shadow:0 2px 4px #30335403,0 1px 2px #1c1b3503;border-radius:15px;min-width:0}
+.condition{container-type:inline-size;padding:18px 23px 14px}
+.condition-row,.condition-inputs,.condition-rules{display:grid;align-items:start;gap:16px}
+.condition-row{grid-template-columns:1.05fr 1.45fr;align-items:center}
+.condition-row .flex{flex-wrap:wrap}
+.condition-label{font-size:12px;font-weight:650;border-radius:6px;padding:4px 9px}
+.condition p{margin-top:6px;font-size:12.5px}
+.condition-inputs,.condition-rules{grid-template-columns:repeat(4,minmax(0,1fr))}
+.condition-inputs>div{border-left:1px solid var(--border);padding-left:16px}
+.condition-inputs small{margin-bottom:4px}
+.condition-inputs b{font-size:15px}
+.condition-inputs span{font-size:12px;margin-left:7px;font-weight:600}
+.condition summary{display:flex;align-items:center;flex-wrap:wrap;gap:5px;cursor:pointer;color:var(--purple);font-size:12px;font-weight:570;margin-top:12px}
+.condition summary::-webkit-details-marker{display:none}
+.condition details[open] summary svg{transform:rotate(180deg)}
+.condition summary small{margin-left:auto;font-weight:430}
+.condition-rules{border-top:1px solid var(--border);margin-top:14px;padding:15px 0 5px;font-size:13px}
+.condition-rules small,.condition details>small{margin-top:5px}
+.exposure :is(td,th):not(:first-child){text-align:right}
+@container (max-width:940px){
+  .condition-row{grid-template-columns:1fr;gap:10px}
+  .condition-inputs>div:first-child{border-left:0;padding-left:0}
+}
+@container (max-width:640px){
+  .condition-inputs,.condition-rules{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .condition-inputs>div:nth-child(odd){border-left:0;padding-left:0}
+  .condition summary small{width:100%}
+}
+@media(max-width:539px){
+  .condition{padding:15px}
+  .condition-rules{grid-template-columns:1fr}
+}
 .charts{display:grid;grid-template-columns:minmax(0,1.98fr) minmax(295px,1fr);gap:var(--gap)}
 .chart,.breadth{padding:21px 24px 22px;display:flex;flex-direction:column}
 .index-select{position:relative;font-weight:670;font-size:16px;display:flex;align-items:center;gap:6px;letter-spacing:-.25px}

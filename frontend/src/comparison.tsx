@@ -1,17 +1,21 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Download,FlaskConical,Play} from 'lucide-react'
-import {api,cash,date,num,signed,tone,universes} from './lib'
+import {api,cash,date,num,signed,tone,universes,type Reading,type ConditionLabel} from './lib'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
 type Options={version:string;strategies:Strategy[];historical:string[]}
 type Curve={net:number;drawdown:number;equity:number[]}
-type Trade={strategy:string;symbol:string;signal:string;start:string;end:string;entry:number;exit:number;
+type Trade={strategy:string;symbol:string;signal:string;condition:ConditionLabel;start:string;end:string;entry:number;exit:number;
   qty:number;stop:number;target:number;fees:number;pnl:number;reason:string}
 type Result=Curve & {trades:Trade[];open:unknown[];skipped:number;stale:number;winRate:number|null;
+  byCondition:Record<ConditionLabel,{trades:number;pnl:number;expectancy:number|null;winRate:number|null}>
+  policies:Record<'scaled'|'bullish',Curve & {trades:number;stale:number;open:number}>
   factor:number|null;avgWin:number|null;avgLoss:number|null;expectancy:number|null}
 type Period={dates:string[];coverage:number[];paused:number;benchmark:Curve;results:Record<string,Result>;
+  conditions:Reading[]
   folds:{through:string;start:string;end:string;leader:string;returns:Record<string,number>;net:number|null}[]}
 type Run={version:string;snapshot:string;config:{strategies:string[];universe:string;capital:number};
+  conditions:{version:string;historical:boolean}
   data:{fingerprint:string;shocks:[string,string][];historical:boolean;warmup:number;universeSize:number;events:number};
   heldout:Period;training:Period}
 type Names=Record<string,string>
@@ -140,6 +144,7 @@ function Report({run,names}:{run:Run;names:Names}){
       </div>
     </section>
     <Equity key={String(held)} part={part} names={names}/>
+    <Exposure part={part} names={names} rules={run.conditions}/>
     {!!folds.length&&<section className="card table-card report">
       <div className="section-head"><h2>Walk-forward selections</h2></div>
       <div className="scroll"><table><thead><tr>
@@ -163,6 +168,49 @@ function Report({run,names}:{run:Run;names:Names}){
     </section>
     <Ledger key={String(held)} results={results} names={names}/>
   </>
+}
+
+function Exposure({part,names,rules}:{part:Period;names:Names;rules:Run['conditions']}){
+  const keys=Object.keys(part.results)
+  const [key,choose]=useState(keys[0])
+  const current=part.results[key]??part.results[keys[0]]
+  const buckets=Object.keys(current.byCondition) as ConditionLabel[]
+  const missing=part.conditions.filter(r=>r.score===null).length
+  return <section className="card table-card report exposure" aria-label="Market condition comparison">
+    <div className="section-head"><h2>Market conditions at entry</h2>
+      <select aria-label="Strategy for market conditions" value={part.results[key]?key:keys[0]} onChange={e=>choose(e.target.value)}>
+        {keys.map(k=><option key={k} value={k}>{names[k]}</option>)}</select>
+    </div>
+    <div className="scroll"><table>
+      <thead><tr><th>Entry policy</th><th>Net return</th><th>vs unfiltered</th><th>Max drawdown</th><th>Closed trades</th></tr></thead>
+      <tbody>{([['Unfiltered',current],['Scale by condition',current.policies.scaled],['Bullish only',current.policies.bullish]] as const)
+        .map(([label,r])=>{
+          const change=r.net-current.net
+          return <tr key={label}><td>{label}</td><td className={tone(r.net)}>{signed(r.net)}</td>
+            <td className={tone(change)}>{label==='Unfiltered'?'—':`${change>0?'+':''}${num(change)} pp`}</td>
+            <td>{signed(r.drawdown)}</td><td>{typeof r.trades==='number'?r.trades:r.trades.length}</td></tr>
+        })}</tbody>
+    </table></div>
+    <div className="note">Scaling uses the full risk and allocation limits in bullish conditions, half in sideways conditions and no new entries in bearish conditions.
+      Bullish only skips sideways entries too. Both pause on insufficient data and keep existing exits. Differences are in percentage points (pp).
+      {missing>0&&<div className="amber">{missing} of {part.conditions.length} sessions had insufficient condition data.</div>}
+      {Object.entries(current.policies).map(([policy,r])=>r.stale>0&&<div className="amber" key={policy}>
+        {policy==='scaled'?'Scaled':'Bullish only'}: {r.stale} missing marks carried forward · {r.open} unclosed positions.</div>)}
+    </div>
+    <div className="scroll"><table>
+      <thead><tr><th>Unfiltered entries</th><th>Sessions</th><th>Closed trades</th><th>Win rate</th><th>Mean P&L</th><th>Total P&L</th></tr></thead>
+      <tbody>{buckets.map(label=>{
+        const r=current.byCondition[label]
+        return <tr key={label}><td>{label}</td><td>{part.conditions.filter(c=>c.label===label).length}</td><td>{r.trades}</td>
+          <td>{r.winRate===null?'—':num(r.winRate)+'%'}</td><td>{r.expectancy===null?'—':cash(r.expectancy)}</td>
+          <td className={tone(r.pnl)}>{r.trades?cash(r.pnl):'—'}</td></tr>
+      })}</tbody>
+    </table></div>
+    <div className="note">{rules.version} · Each trade uses the prior close’s condition. The two filtered portfolios simulate cash and sizing independently.
+      {key==='walk'&&part.results.walk&&' Both reuse the unfiltered walk-forward selections.'}
+      {!rules.historical&&' Breadth uses current Nifty 500 membership, which introduces survivorship bias.'}
+      {' '}Export the run for daily readings. Small samples can be misleading.</div>
+  </section>
 }
 
 function Equity({part,names}:{part:Period;names:Names}){
@@ -206,9 +254,9 @@ function Ledger({results,names}:{results:Period['results'];names:Names}){
         {Object.keys(results).map(k=><option key={k} value={k}>{names[k]}</option>)}</select>
     </div>
     {!result.trades.length?<div className="empty">No completed trades in this period.</div>:<div className="scroll"><table>
-      <thead><tr>{['Stock','Signal','From','To','Qty','Entry','Exit','Reason','Charges','Net P&L'].map(label=><th key={label}>{label}</th>)}</tr></thead>
+      <thead><tr>{['Stock','Signal','Condition','From','To','Qty','Entry','Exit','Reason','Charges','Net P&L'].map(label=><th key={label}>{label}</th>)}</tr></thead>
       <tbody>{result.trades.slice(-limit).reverse().map(t=><tr key={t.start+t.symbol}>
-        <td>{t.symbol}</td><td>{date(t.signal,true)}</td><td>{date(t.start,true)}</td><td>{date(t.end,true)}</td>
+        <td>{t.symbol}</td><td>{date(t.signal,true)}</td><td>{t.condition}</td><td>{date(t.start,true)}</td><td>{date(t.end,true)}</td>
         <td>{t.qty}</td><td>{cash(t.entry)}</td><td>{cash(t.exit)}</td><td>{t.reason}</td>
         <td>{cash(t.fees)}</td><td className={tone(t.pnl)}>{cash(t.pnl)}</td>
       </tr>)}</tbody>
