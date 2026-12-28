@@ -9,14 +9,15 @@ import {MarketCondition} from './conditions'
 import {Detail,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
 import {Backtest,Book,Levels,Mode,Settings,TradeForm} from './trading'
 import {Access,SignOut} from './session'
+import {Automated} from './automated'
 
 const sections=[
   [['Overview',LayoutGrid],['Screener',ScanLine],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
-  [['Backtest',FlaskConical],['Alerts',Bell]]
+  [['Auto paper',Radar],['Backtest',FlaskConical],['Alerts',Bell]]
 ] as const
 const titles:Record<string,string>={
   Overview:'Market overview',Screener:'Stock screener',Watchlist:'Watchlist',Portfolio:'Portfolio',
-  'Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts'
+  'Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios'
 }
 
 function Dialog({close,title,children}:{close:()=>void;title:string;children:ReactNode}){
@@ -204,7 +205,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
           <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div></div>
           <div className="actions">
             {book?<Mode paper={paper} setPaper={setPaper}/>:<button className="btn" disabled={busy||offline} onClick={scan}><RefreshCw className={busy?'spin':''} size={16}/>{busy?'Scanning…':'Run scan'}</button>}
-            <button className="btn primary" onClick={()=>open({kind:'Log trade'})}><Plus size={18}/>Log {paper?'paper ':''}trade</button>
+            {page!=='Auto paper'&&<button className="btn primary" onClick={()=>open({kind:'Log trade'})}><Plus size={18}/>Log {paper?'paper ':''}trade</button>}
           </div>
         </div>
         {warning&&<div className="banner caution">{offline?<WifiOff size={17}/>:<CircleAlert size={17}/>}{warning}</div>}
@@ -216,6 +217,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         {['Overview','Screener','Watchlist'].includes(page)&&<Scanner {...props} key={page} mode={page}/>}
         {page==='Overview'&&<Sectors {...props}/>}
         {book&&<Book {...props} journal={page==='Trade journal'}/>}
+        {page==='Auto paper'&&<Automated data={data}/>}
         {visitedTest&&<div className="test-pages" hidden={page!=='Backtest'}><Backtest key={data.status.marketRev} data={data}/></div>}
         {page==='Alerts'&&<Feed {...props}/>}
         <footer>NSE · Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>

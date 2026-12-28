@@ -4,7 +4,7 @@ import {api,cash,date,num,replay,signed,tone,universes,type Reading,type Conditi
 import {ScoreStudy,type Ranking,type Study} from './scoring'
 
 type Strategy={id:string;name:string;rule:string;warmup:number;available:boolean}
-type Options={version:string;strategies:Strategy[];historical:string[]}
+export type Options={version:string;strategies:Strategy[];historical:string[]}
 type Curve={net:number;drawdown:number;equity:number[]}
 type Trade={strategy:string;symbol:string;signal:string;condition:ConditionLabel;start:string;end:string;entry:number;exit:number;
   qty:number;stop:number;target:number;fees:number;pnl:number;reason:string}
@@ -23,7 +23,7 @@ type Run={version:string;snapshot:string;config:{strategies:string[];universe:st
 type Names=Record<string,string>
 
 const colors=['#6746e5','#078775','#c0711a','#596882']
-const fields=[
+export const fields=[
   ['capital','Starting cash (₹)',100000,1000,1e9,.01],
   ['risk','Risk per trade (%)',.5,.01,10,.01],
   ['allocation','Max per stock (%)',20,1,100,.01],

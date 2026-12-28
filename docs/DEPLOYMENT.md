@@ -60,13 +60,15 @@ The import rejects an existing journal and makes an encrypted backup. If an impo
 
 Docker volumes `data`, `backups`, `caddy_data` and `caddy_config` persist across container replacement. The data volume holds the unencrypted working files, the password hash and backup key. Use encrypted host storage and protect Docker access. **Never run `docker compose down -v` on the production project**; it deletes the volumes. Keep the Compose project name `swingdesk` unchanged and use one app replica.
 
-An in-process task checks every five minutes for a backup due at **8 PM IST daily**. It catches up after downtime once data exists, verifies each encrypted archive, and retains the 30 latest daily archives. Manual and pre-restore copies are kept separately; monitor disk usage. Archives include the journal, market cache and trading holidays when available. Account credentials, recovery keys and certificates are excluded. Backup failures appear in logs and in the signed-in dashboard. Run these from the server deployment directory:
+An in-process task checks every five minutes for a backup due at **8 PM IST daily**. It catches up after downtime once data exists, verifies each encrypted archive, and retains the 30 latest daily archives. Manual and pre-restore copies are kept separately; monitor disk usage. Archives include the journal, automated paper portfolios, market cache and trading holidays when available. Account credentials, recovery keys and certificates are excluded. Backup failures appear in logs and in the signed-in dashboard. Run these from the server deployment directory:
 
 ```bash
 docker compose exec -T app python -m backend.manage backup
 docker compose exec -T app python -m backend.manage list
 docker compose exec -T app python -m backend.manage verify ARCHIVE.sdb
 ```
+
+Restore replaces all data files. Restoring an archive from before automated portfolios were created removes them from active use. The pre-restore copy retains the previous data. `import-journal` imports only the manual books and settings. Use a full encrypted archive to move automated portfolios.
 
 Replace `ARCHIVE.sdb` with an exact name from `list`. Both volumes reside on the **same host**. For protection against server loss, copy archives off the server. For example, run this on your trusted workstation or backup host, using your own scheduler for recurring copies:
 

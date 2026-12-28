@@ -113,9 +113,16 @@ def settings(raw):
         raise ValueError("Choose two different strategies.")
     result = dict(universe=group, strategies=pair, start=day(raw["start"]) if raw.get("start") else "",
                   end=day(raw["end"]) if raw.get("end") else "")
+    return dict(result, **limits(raw, training=True))
+
+
+def limits(raw, training=False):
+    result = {}
     for key, lo, hi in (("capital", 1000, 1e9), ("risk", .01, 10), ("allocation", 1, 100),
                         ("slots", 1, 25), ("days", 1, 30), ("training", 40, 80),
                         ("slippage", 0, 200), ("brokerage", 0, 500)):
+        if key == "training" and not training:
+            continue
         n = raw.get(key)
         if (type(n) not in (int, float) or not lo <= n <= hi or n != round(n, 2)
                 or (key in ("slots", "days", "training") and type(n) is not int)):
@@ -202,6 +209,9 @@ class Portfolio:
     def step(self, strategy, ranked, bars, last, condition=conditions.UNKNOWN, scale=1):
         if scale:
             self.enter(strategy, ranked, bars, condition, scale)
+        self.settle(bars, last)
+
+    def settle(self, bars, last=False, *, exit_overdue=False):
         broker = self.config["brokerage"]
         for symbol, pos in list(self.book.items()):
             pos["age"] += 1
@@ -210,7 +220,10 @@ class Portfolio:
                 self.stale += 1
                 continue
             pos["mark"] = bar[4]
-            fill = exit_price(pos, bar, self.config["days"], last)
+            # Forward accounts can miss the scheduled closing exit during a
+            # data outage. Use the first observed open once it is overdue.
+            fill = ((bar[1], "Overdue time exit") if exit_overdue and pos["age"] > self.config["days"]
+                    else exit_price(pos, bar, self.config["days"], last))
             if not fill:
                 continue
             raw, reason = fill

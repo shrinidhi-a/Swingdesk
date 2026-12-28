@@ -16,12 +16,12 @@ from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
 
 from . import market as m
-from . import server
+from . import forward, server
 
 ACCOUNT = m.DATA / "account.json"
 KEY = m.DATA / "backup.key"
 BACKUPS = Path(os.environ.get("SWING_BACKUP_DIR", m.ROOT / ".backups"))
-FILES = ("desk.json", "market.json", "holidays.json")
+FILES = ("desk.json", "market.json", "holidays.json", forward.FILE)
 HASHER = PasswordHasher()
 RETENTION = 30
 
@@ -65,6 +65,8 @@ def validate(files):
             server.ledger(desk["fills"], paper)
     if "market.json" in files:
         m.overview(files["market.json"])
+    if forward.FILE in files:
+        forward.validate(files[forward.FILE])
     if "holidays.json" in files:
         for day in files["holidays.json"]:
             dt.date.fromisoformat(day)

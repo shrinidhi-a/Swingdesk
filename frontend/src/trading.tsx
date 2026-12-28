@@ -129,7 +129,7 @@ function Health({data}:{data:Data}){
   </section>
 }
 
-function Metrics({values}:{values:[string,string,number?][]}){
+export function Metrics({values}:{values:[string,string,number?][]}){
   return <div className="metrics">{values.map(([label,value,n])=><div className="card" key={label}><small>{label}</small>
     <strong className={n?tone(n):''}>{value}</strong></div>)}</div>
 }

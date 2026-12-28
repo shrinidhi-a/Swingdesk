@@ -12,7 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
 from . import market as m
-from . import conditions, portfolio, scoring, refresh, replay
+from . import conditions, portfolio, scoring, refresh, replay, forward
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -129,7 +129,9 @@ def perform_scan(mode="close"):
                 activity["probe"] = result
             else:
                 activity.pop("probe", None)
-                market_view()
+                current = market_view()
+                if (m.DATA / forward.FILE).exists():
+                    forward.process(current)
     except Exception as exc:
         error = str(exc)
     finally:
@@ -171,11 +173,17 @@ def tracked(desk):
 def scheduler():
     last = {}
     calendar_hour = None
+    recovered = False
     while True:
         try:
             clock = m.now()
             hour = clock.strftime("%Y%m%d%H")
             desk = state()
+            if not recovered:
+                # A restart can fall between the snapshot and account commits.
+                recovered = True
+                if (m.DATA / forward.FILE).exists():
+                    forward.process(market_view())
             if desk["auto"]:
                 if calendar_hour != hour:
                     calendar_hour = hour
@@ -302,6 +310,8 @@ def data_health():
 
 
 def read_api(path, symbol=""):
+    if path == "/api/automated":
+        return forward.report(forward.read(), symbol)
     if path == "/api/strategies":
         return portfolio.options()
     if path == "/api/desk":
@@ -352,6 +362,11 @@ def read_api(path, symbol=""):
 
 def write_api(path, p):
     check(isinstance(p, dict))
+    if path == "/api/automated":
+        result = forward.change(p, market_view())
+        with lock:
+            status["rev"] += 1
+        return result
     if path == "/api/compare":
         return replay.worker.run("compare", portfolio.settings(p), p.get("background") is True)
     if path == "/api/scan":

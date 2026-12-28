@@ -79,6 +79,7 @@ class ScanTests(unittest.TestCase):
         info = dict(date="2026-12-28", scanned="2026-12-28T17:03:00+05:30", failed=[])
         calls = []
         with tempfile.TemporaryDirectory() as temp, patch.object(m, "CALENDAR", Path(temp)/"holidays.json"), \
+                patch.object(m, "DATA", Path(temp)), \
                 patch.object(server, "state", return_value=dict(server.default_state(), watch=["ITC"])), \
                 patch.object(m, "snapshot", return_value=info), patch.object(m, "refresh_calendar"), \
                 patch.object(m, "now", side_effect=times) as now, \
