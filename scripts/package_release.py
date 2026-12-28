@@ -27,6 +27,7 @@ SOURCES = [
     "frontend/index.html", "frontend/public/mark.svg", "frontend/src/charts.tsx",
     "frontend/src/lib.ts", "frontend/src/main.tsx", "frontend/src/research.tsx",
     "frontend/src/trading.tsx", "frontend/src/session.tsx", "frontend/src/style.css",
+    "frontend/src/guide.tsx",
 ]
 
 

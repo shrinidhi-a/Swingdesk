@@ -12,6 +12,8 @@ Open [swingdesk.shrinidhi.co.in](https://swingdesk.shrinidhi.co.in/) and select 
 - Demo trades are fictional examples, not recommendations. Changes disappear when you sign out or after one hour. Each visitor gets a separate workspace, so nothing you do affects another visitor or a private account. Demo data is not included in backups.
 - Use **Sign out** to leave the demo. The sign-in form is for private accounts only.
 
+Inside the app, select the **book icon in the header** to open the complete user guide. It covers every page, account and demo behavior, shortlist and automated rules, exit policies, scores, news scoring, backtesting, backups and troubleshooting.
+
 ## Screenshots
 
 Select any screenshot to enlarge it. Prices, headlines and event dates are historical examples.

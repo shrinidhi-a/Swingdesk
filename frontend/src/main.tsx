@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ArrowRight,Bell,BookOpen,Bookmark,BriefcaseBusiness,CalendarDays,ChartNoAxesColumn,Check,ChevronRight,CircleAlert,FlaskConical,LayoutGrid,Menu,PanelLeft,Plus,Radar,RefreshCw,ScanLine,Search,Settings2,WifiOff,X} from 'lucide-react'
+import {ArrowRight,Bell,BookOpen,BookOpenText,Bookmark,BriefcaseBusiness,CalendarDays,ChartNoAxesColumn,Check,ChevronRight,CircleAlert,FlaskConical,LayoutGrid,Menu,PanelLeft,Plus,Radar,RefreshCw,ScanLine,Search,Settings2,WifiOff,X} from 'lucide-react'
 import '@fontsource-variable/inter'
 import './style.css'
 import {alerts,api,date,loadMarket,signed,tone,type Data,type Modal,type Save,type Status,type Personal} from './lib'
@@ -13,6 +13,7 @@ import {Access,SignOut} from './session'
 import {Automated} from './automated'
 import {ListChecks,Newspaper} from 'lucide-react'
 import {Shortlist} from './shortlist'
+import {Guide} from './guide'
 
 const sections=[
   [['Overview',LayoutGrid],['Shortlist',ListChecks],['Screener',ScanLine],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
@@ -20,7 +21,7 @@ const sections=[
 ] as const
 const titles:Record<string,string>={
   Overview:'Market overview',Shortlist:'Daily shortlist',Screener:'Stock screener',Watchlist:'Watchlist',Portfolio:'Portfolio',
-  News:'News','Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios'
+  News:'News','Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts','Auto paper':'Automated paper portfolios',Guide:'User guide'
 }
 
 function Dialog({close,title,children}:{close:()=>void;title:string;children:ReactNode}){
@@ -198,6 +199,8 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
         <button className="search" onClick={()=>open({kind:'Search stocks'})}><Search size={17}/><span>Search stocks...</span><kbd>⌘ K</kbd></button>
         <div className="header-right"><span className="status"><i className={offline?'':'green'}/>NSE · End of day</span>
           <span className="divider"/>
+          <button className={'icon guide-button'+(page==='Guide'?' active':'')} title="User guide" aria-label="Open user guide"
+            aria-pressed={page==='Guide'} onClick={()=>go('Guide')}><BookOpenText size={20}/></button>
           <button className="icon bell" aria-label="Show alerts" onClick={()=>go('Alerts')}><Bell size={20}/>{!!unread&&<i/>}</button>
           <button className="avatar" title={username} aria-label="Account settings" onClick={()=>open({kind:'Settings'})}>{username?.[0].toUpperCase()||'S'}</button>
           <SignOut signOut={signOut}/>
@@ -206,12 +209,14 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
       <main>
         {demo&&<div className="banner demo-notice"><strong>Demo</strong> Sample trades only. Changes disappear on sign-out or after one hour.</div>}
         <div className="page-head">
-          <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div></div>
-          <div className="actions">
+          <div><h1>{titles[page]}</h1>
+            {page==='Guide'?<div className="subtitle"><BookOpenText size={14}/> Complete workspace reference</div>
+              :<div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div>}</div>
+          {page!=='Guide'&&<div className="actions">
             {book?<Mode paper={paper} setPaper={setPaper}/>:<button className="btn" disabled={busy||offline} onClick={scan}><RefreshCw className={busy?'spin':''} size={16}/>{busy?'Scanning…':'Run scan'}</button>}
             {page==='Shortlist'?<button className="btn primary" onClick={()=>open({kind:'Settings'})}><Settings2 size={16}/>Sizing settings</button>
               :page!=='Auto paper'&&<button className="btn primary" onClick={()=>open({kind:'Log trade'})}><Plus size={18}/>Log {paper?'paper ':''}trade</button>}
-          </div>
+          </div>}
         </div>
         {warning&&<div className="banner caution">{offline?<WifiOff size={17}/>:<CircleAlert size={17}/>}{warning}</div>}
         {data.status.backupError&&<div className="banner caution" role="alert"><CircleAlert size={17}/>Automatic backup failed. Check server logs and available storage.</div>}
@@ -227,6 +232,7 @@ function App({username,signOut,demo}:{username?:string;signOut?:()=>void;demo?:b
         {page==='Shortlist'&&<Shortlist {...props}/>}
         {visitedTest&&<div className="test-pages" hidden={page!=='Backtest'}><Backtest key={data.status.marketRev} data={data}/></div>}
         {page==='Alerts'&&<><NewsAlerts data={data}/><Feed {...props}/></>}
+        {page==='Guide'&&<Guide/>}
         <footer>NSE · Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>
       </main>
     </div>
