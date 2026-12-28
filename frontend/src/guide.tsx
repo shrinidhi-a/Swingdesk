@@ -33,7 +33,7 @@ const topics: Topic[] = [
       <P>Swingdesk is a research dashboard for NSE swing trades. It ranks Nifty 500 stocks from completed daily candles, saves next-session plans, tracks manual fills and runs paper simulations. It does not connect to a broker, place orders or watch intraday prices.</P>
       <Steps items={<>
         <><b>Confirm the closing data.</b> Open <b>Overview</b> and check the close date and watch for a missing-data warning. The first scan can take several minutes. <b>Run scan</b> is in the page header.</>
-        <><b>Set your planning limits.</b> Open <b>Settings</b> from the sidebar, avatar or <b>Auto-scan</b> card. Enter starting capital (optional), risk per trade and maximum allocation. Keep <b>Automatic scans</b> on while the server is running.</>
+        <><b>Set your planning limits.</b> Open <b>Settings</b> from the sidebar, avatar or <b>Auto-scan</b> card. Enter starting capital (optional), risk per trade and maximum allocation. Keep <b>Automatic scans</b> on for scheduled updates.</>
         <><b>Read the market and find setups.</b> Review <b>Overview</b> for market condition, the index chart, breadth, top setups, sectors and the market briefing. Use <b>Screener</b> and <b>Watchlist</b> to filter stocks.</>
         <><b>Plan the next session.</b> Open <b>Shortlist</b> after a confirmed close, choose the strategy and filters, then select <b>Apply &amp; save</b>. Review the trigger, maximum entry, stop, target and evidence before using any level.</>
         <><b>Record and review fills.</b> Use <b>Portfolio</b> and <b>Trade journal</b> with <b>Actual</b> for broker fills or <b>Paper</b> for manual practice. Enter opening buys before sales. Use <b>Alerts</b> after the next close.</>
@@ -43,20 +43,19 @@ const topics: Topic[] = [
     </>
   },
   {
-    id:'accounts', group:'Getting started', title:'Accounts, demo and local use',
-    summary:'How private accounts, the public demo and the local Mac app differ.',
+    id:'accounts', group:'Getting started', title:'Accounts, sessions and demo',
+    summary:'How private accounts, sign-in sessions and the public demo work.',
     content:<>
       <div className="guide-grid">
-        <div className="guide-fact"><b>Hosted private account</b><p>Sign in with your username and password. Settings, watchlist, journal, automated portfolios, saved shortlists, news preferences, read state and caches belong to your account only. Other private accounts cannot view them.</p></div>
-        <div className="guide-fact"><b>Local Mac app</b><p>The local server at <code>127.0.0.1:8765</code> has no login. It is intended for one person on that Mac and listens only on loopback. Do not expose it to a network.</p></div>
-        <div className="guide-fact"><b>Public demo</b><p>Select <b>Try demo</b> on the hosted sign-in page. Every visit receives a fresh temporary workspace with example trades, a sample automated portfolio, saved research and public market and news data.</p></div>
-        <div className="guide-fact"><b>Privacy boundary</b><p>A demo session can never select or reach a private workspace. Demo edits do not change another visit or a private account, and demo files are excluded from encrypted backups.</p></div>
+        <div className="guide-fact"><b>Private account</b><p>Sign in with your username and password. Settings, watchlist, journal, automated portfolios, saved shortlists, news preferences, read state and caches belong to your account only. Other private accounts cannot view them.</p></div>
+        <div className="guide-fact"><b>Public demo</b><p>Select <b>Try demo</b> on the sign-in page. Every visit receives a fresh temporary workspace with example trades, a sample automated portfolio, saved research and public market and news data.</p></div>
+        <div className="guide-fact"><b>Privacy boundary</b><p>A demo session can never select or reach a private workspace. Demo edits do not change another visit or a private account, and demo data is excluded from encrypted backups.</p></div>
+        <div className="guide-fact"><b>Session safety</b><p>Private sessions expire after 12 hours. Signing out ends the session on that browser. If a session ends, reload and sign in again.</p></div>
       </div>
       <Bullets items={<>
-        <><b>Demo expiry:</b> changes disappear when you sign out or after one hour. The demo is limited for shared hosting, so very large scans or rapid repeated runs may ask you to wait.</>
-        <><b>Sessions:</b> hosted private sessions expire after 12 hours and a restart signs everyone out. If a session ends, reload and sign in again. Sessions use secure, HTTP-only cookies.</>
+        <><b>Demo expiry:</b> changes disappear when you sign out or after one hour. The demo is rate-limited, so very large scans or rapid repeated runs may ask you to wait.</>
         <><b>Separate books:</b> the actual book and manual paper book are independent, as are automated paper portfolios. Nothing in a simulation writes to either manual book.</>
-        <><b>Password changes:</b> passwords are held as Argon2 hashes and are never shown in the app. A server operator resets a forgotten private password; the account’s records stay in place.</>
+        <><b>Password changes:</b> passwords are never shown in the app. There is no self-service password reset; contact the workspace administrator to reset a forgotten password, and the account’s records stay in place.</>
       </>}/>
     </>
   },
@@ -79,7 +78,7 @@ const topics: Topic[] = [
       ]}/>
       <Bullets items={<>
         <><b>Search stocks:</b> select the search box or press <b>⌘K</b> (Ctrl+K on Windows/Linux), type a symbol or company name, and press Enter for the first match. Search is in the Nifty 500 universe.</>
-        <><b>User guide:</b> the book icon in the header opens this guide. The alerts bell opens Alerts. The avatar or <b>Settings</b> opens the settings dialog. The sign-out icon ends a hosted session.</>
+        <><b>User guide:</b> the book icon in the header opens this guide in a new tab without the dashboard. The alerts bell opens Alerts. The avatar or <b>Settings</b> opens the settings dialog. The sign-out icon ends your session.</>
         <><b>Auto-scan card:</b> the lower sidebar shows whether automatic scans are on and the expected next scan time. Select it to change settings.</>
         <><b>Dialogs:</b> stock details, forms and confirmations open over the page. Select outside a dialog or press Escape to close it.</>
       </>}/>
@@ -233,7 +232,7 @@ const topics: Topic[] = [
         ['Mean P&L per sale','Realized P&L divided by number of sales.'],
         ['Max realized drawdown','Largest drop from a peak in cumulative realized P&L.'],
       ]}/>
-      <Note>Fill prices, charges and quantities are yours to verify. Swingdesk cannot reconcile with a broker automatically. Export a paper ledger before deleting a simulation, and keep any JSON export private.</Note>
+      <Note>Fill prices, charges and quantities are yours to verify. Swingdesk cannot reconcile with a broker automatically. Export a paper ledger before deleting a simulation, and keep any exported file private.</Note>
     </>
   },
   {
@@ -266,14 +265,14 @@ const topics: Topic[] = [
       <Bullets items={<>
         <><b>Plans and fills:</b> a plan is saved only from a completed close before the next 09:15 IST open and expires after that next session. A high reaching the trigger fills at the higher of open or trigger plus slippage. An open at or above target, an unaffordable share or an untouched trigger expires the plan. Ambiguous bars with a possible stop-first sequence skip entry and are flagged.</>
         <><b>Open positions:</b> gaps through a stop or target exit at the open. Otherwise touched stops take priority over targets when order is unknown; otherwise time exits use the closing price. Multiple exits and partial-profit policies are recorded as separate fills with separate costs. Daily bars cannot establish actual execution order or liquidity.</>
-        <><b>What updates portfolios:</b> leave the server running with Auto-scan on, or run a manual closing scan. Each eligible published close is final for that date; later restarts or revised scans do not repeat or rewrite its fills. Pausing and pausing during a session follows the rules in the plan and event log. Stopping freezes open lots at last recorded marks without a simulated sale.</>
+        <><b>What updates portfolios:</b> keep Auto-scan on for scheduled updates, or run a manual closing scan. Each eligible published close is final for that date; later scans do not repeat or rewrite its fills. Pausing and pausing during a session follows the rules in the plan and event log. Stopping freezes open lots at last recorded marks without a simulated sale.</>
         <><b>Missing data:</b> a missing entry bar expires the plan; a missing held mark retains the last mark and blocks new plans while stale. Missed sessions and suspicious price jumps are recorded, never fabricated. Pause/resume or gaps do not backfill missed sessions.</>
       </>}/>
       <h3 className="guide-sub">Reviewing a portfolio</h3>
       <Bullets items={<>
         <><b>Portfolio comparison:</b> select Daily or Monthly and a period. Columns show status now (Running, Paused, Stopped or Version locked), closing equity, period P&amp;L, period return and return since start. Select a portfolio name to inspect it.</>
         <><b>Detail:</b> shows fixed settings, exit policy, active plans with trigger/stop/target/reserved cash, open lots with age and marks, balances and the latest 50 activity events with timestamps in IST, reasons, fees, realized P&amp;L and level changes. <b>Ambiguous</b> tags flag uncertain bars.</>
-        <><b>Actions:</b> <b>Export ledger</b> downloads the full JSON history, including plans and bars used; protect it as private data. <b>Pause/Resume</b> suspends or restores activity; <b>Stop</b> permanently ends the simulation and keeps results; <b>Delete</b> removes the portfolio and ledger after confirmation. A stopped portfolio is not a simulated sale.</>
+        <><b>Actions:</b> <b>Export ledger</b> downloads the full JSON history, including plans and bars used; protect the file as private data. <b>Pause/Resume</b> suspends or restores activity; <b>Stop</b> permanently ends the simulation and keeps results; <b>Delete</b> removes the portfolio and ledger after confirmation. A stopped portfolio is not a simulated sale.</>
         <><b>Version locked:</b> if strategy or rule versions change, an existing portfolio is left for inspection and no longer advances. Start a new portfolio to test the new version.</>
       </>}/>
     </>
@@ -382,7 +381,7 @@ const topics: Topic[] = [
         ['Market conditions','10','Prior close: Bearish 0, Sideways 5, Bullish 10.'],
         ['Liquidity','5','Mean 20-session rupee turnover; ₹1 crore = 0, ₹10 crore = half, ₹100 crore or more = full points.'],
       ]}/>
-      <P>Only operator-supplied, timestamped private filings can change fundamental inputs; public display ratios are not historical evidence. In Backtest the extra studies compare top-five rankings and score bands (below 50, 50–65, 65–80, 80–100) and weight sensitivity. Results can vary by period and regime; review fresh data before changing defaults.</P>
+      <P>Fundamental inputs use only verified dated filings when available; public display ratios are not historical evidence. In Backtest the extra studies compare top-five rankings and score bands (below 50, 50–65, 65–80, 80–100) and weight sensitivity. Results can vary by period and regime; review fresh data before changing defaults.</P>
       <h3 className="guide-sub">Risk score</h3>
       <P>Risk score ranks 14-session average true range divided by closing price across all scored Nifty 500 stocks. Low is 0–33, Medium 34–66, High 67–100; ties share the midpoint rank. It needs at least two scored stocks. Index filters and watchlists do not change the rank. It measures relative volatility, not the probability or size of a loss.</P>
     </>
@@ -414,17 +413,18 @@ const topics: Topic[] = [
         <><b>News sources &amp; schedule:</b> choose all daily windows, morning and evening, or manual only, and enable/disable individual feeds. See News for details. Save settings explicitly.</>
       </>}/>
       <h3 className="guide-sub">Data health</h3>
-      <P>Data health in Settings shows status (<b>Current</b>, <b>Checking</b> or <b>Degraded</b>), confirmed close date, stocks scored, dated fundamentals, last scan time and duration, exchange bar coverage, next check, hosted daily backup status and recent news/ratio/reference results.</P>
+      <P>Data health in Settings shows status (<b>Current</b>, <b>Checking</b> or <b>Degraded</b>), confirmed close date, stocks scored, dated fundamentals, last scan time and duration, exchange bar coverage, next check, daily backup status and recent news/ratio/reference results.</P>
       <Bullets items={<>
         <><b>Provisional notice:</b> a 3:45 PM exchange check lists available bars but never updates scores or alerts. Provisional data waits for confirmation.</>
         <><b>Manual buttons:</b> <b>Scan close</b> requests a closing check now; <b>Repair history</b> targets failed or incomplete downloads; <b>News</b>, <b>Fundamentals</b> and <b>Index lists</b> run research refreshes. Buttons are disabled while a refresh is in progress.</>
         <><b>Warnings:</b> missing or unverified symbols, failed history requests, stale/unavailable news or calendar, or index membership changes are listed. A failed scan preserves the previous valid snapshot.</>
       </>}/>
-      <h3 className="guide-sub">Local and hosted storage</h3>
+      <h3 className="guide-sub">Account data and backups</h3>
       <Bullets items={<>
-        <><b>Local Mac:</b> files live under <code>.data/</code>: <code>desk.json</code> (settings, watchlist, journal), <code>automated.json</code> (paper portfolios), <code>shortlists.json</code>, <code>news.json</code>, <code>market.json</code> (prices and holidays are separate). Data is unencrypted. Stop the server and back up the folder privately; never expose port 8765.</>
-        <><b>Hosted accounts:</b> each private account has its own isolated data. Automatic encrypted backups run daily at 8 PM IST, keep the 30 latest daily archives, verify each archive and catch up after downtime. Archive contents include private journals, automated portfolios, shortlists, news, market cache and holidays; demo visits, account passwords, recovery keys and certificates are excluded.</>
-        <><b>Backup status:</b> a failure appears in logs and as a warning banner in the dashboard. Only a server operator can restore an archive or reset a password; there is no restore button in the app.</>
+        <><b>Private workspace:</b> each private account keeps its own settings, watchlist, actual and paper books, automated portfolios, saved shortlists, news preferences and news archive. Other private accounts cannot view them.</>
+        <><b>Demo data:</b> demo visits are temporary and never included in backups.</>
+        <><b>Automatic backups:</b> encrypted backups run daily at 8 PM IST, keep the 30 latest daily archives, verify each archive and catch up after downtime. Each archive includes the private account’s journals, automated portfolios, shortlists, news and market data.</>
+        <><b>Backup status:</b> a failure appears as a warning banner in the dashboard. Existing backups remain available; contact the workspace administrator if the warning continues. There is no restore button in the app.</>
         <><b>Exports:</b> exported ledgers and backtest runs are plain JSON and can contain private data. Store them securely.</>
       </>}/>
     </>
@@ -435,14 +435,14 @@ const topics: Topic[] = [
     content:<>
       <Bullets items={<>
         <><b>Sources:</b> NSE closing reports for indices and stocks, Yahoo Finance daily history for gaps or initial history, NSE trading holidays, Screener.in public company ratios, NSE corporate calendar and public news feeds. Logos are cached from public company sites; initials appear if a logo fails.</>
-        <><b>Universe:</b> Nifty 500 constituents come from saved NSE index lists (snapshot 28 Dec 2026). Badges show the smallest maintained index (Nifty 50, 100, 200 or 500). Constituents are fixed for consistency; index-list checks stage changes for the operator and do not silently rewrite the universe.</>
-        <><b>Closing schedule (IST):</b> while the server runs and Auto-scan is on, a 3:45 PM probe counts exchange bars; from 4 PM checks run every 15 minutes until a complete close is validated, or the 5 PM reconciliation runs. Manual <b>Run scan</b> advances the cutoff at 5 PM while preserving an earlier confirmed close. Missing data retries at 6 PM, 7 PM and 8 AM on trading days. Weekends reconcile history and check official lists from Saturday 10 AM.</>
+        <><b>Universe:</b> Nifty 500 constituents come from saved NSE index lists (snapshot 28 Dec 2026). Badges show the smallest maintained index (Nifty 50, 100, 200 or 500). Constituents remain fixed between reviewed index updates.</>
+        <><b>Closing schedule (IST):</b> with Auto-scan on, a 3:45 PM probe counts exchange bars; from 4 PM checks run every 15 minutes until a complete close is validated, or the 5 PM reconciliation runs. Manual <b>Run scan</b> advances the cutoff at 5 PM while preserving an earlier confirmed close. Missing data retries at 6 PM, 7 PM and 8 AM on trading days. Weekend maintenance reconciles history and checks official index lists from Saturday 10 AM.</>
         <><b>Publication rules:</b> a new close needs the current Nifty 50 benchmark, at least 90% of Nifty 500 stocks and a recent exchange-confirmed Nifty close. Stocks need 51 valid sessions for a setup score; market breadth needs 50 sessions and at least 450 stocks. Failures keep the previous snapshot and appear in Data health.</>
         <><b>History:</b> initial scans, gaps, possible splits and weekend reconciliation can request up to two years of daily history. Large moves (30% or more versus the prior close) reset consecutive history and are flagged as possible corporate actions. REITs may supplement missing bars from NSE reports for up to 63 sessions. Review actual splits and demergers separately.</>
-        <><b>Research schedule:</b> with Auto-scan on, news checks run at 07:30, 08:45, 09:10, 16:00, 17:30, 20:00 and 22:00 IST. Public ratio refreshes run at 07:30, 09:10 and 17:30. Opening a stock can request its public ratios and recent headlines. Weekend reference checks inspect official index lists and available logos for operator review.</>
+        <><b>Research schedule:</b> with Auto-scan on, news checks run at 07:30, 08:45, 09:10, 16:00, 17:30, 20:00 and 22:00 IST. Public ratio refreshes run at 07:30, 09:10 and 17:30. Opening a stock can request its public ratios and recent headlines. Weekend checks also inspect official index lists and refresh available logos.</>
         <><b>Reliability limits:</b> providers can revise bars or be unavailable; daily candles cannot reveal intraday order, depth, partial fills or circuit-limit execution. Yahoo or exchange gaps can leave marks stale. Reverse splits, demergers, taxes, dividends and DP charges need separate review.</>
       </>}/>
-      <Note>Only completed daily candles are used for signals, alerts, plans and simulations. There is no intraday feed or monitoring. Historical runs use current or operator-supplied dated inputs; survivorship bias remains unless verified point-in-time membership and earnings data are provided.</Note>
+      <Note>Only completed daily candles are used for signals, alerts, plans and simulations. There is no intraday feed or monitoring. Historical runs use current or dated inputs where available; survivorship bias remains unless verified point-in-time membership and earnings data are available.</Note>
     </>
   },
   {
@@ -453,7 +453,7 @@ const topics: Topic[] = [
         <><b>No brokerage link:</b> Swingdesk never places, modifies or cancels orders. All fills are entered manually or simulated. Alerts and plans are research outputs, not broker instructions.</>
         <><b>No predictions:</b> scores rank conditions; a score of 80 does not mean an 80% chance of profit. Backtests use current constituents, short samples and modeled costs. Past results do not guarantee future outcomes.</>
         <><b>Costs and gaps:</b> models use estimated exchange fees, taxes and configurable slippage/brokerage, without dividends, DP charges, income tax or market impact. Gap opens and real spreads can make losses larger than the planned 1R or risk budget.</>
-        <><b>Privacy:</b> private accounts are separated. Demo visits are temporary and excluded from backups. Never share passwords, recovery keys, exported JSON ledgers or private backups. Hosted pages use HTTPS; local mode is unencrypted and loopback-only.</>
+        <><b>Privacy:</b> private accounts are separated. Demo visits are temporary and excluded from backups. Never share your password or exported files. Connections use HTTPS.</>
       </>}/>
       <h3 className="guide-sub">Common questions</h3>
       <Table head={['Symptom','What to check']} rows={[
@@ -464,10 +464,10 @@ const topics: Topic[] = [
         ['Stop or target alert missing','Alerts are checked on completed daily candles starting the session after purchase, using the stop/target saved on the lot. Volatile days can touch both; use Edit levels to correct.'],
         ['“Version locked” on a portfolio','Strategy rules or the app changed. The old portfolio is retained for inspection and export; start a new portfolio to use the current rules.'],
         ['News or events look old','Open Source status and refresh. Empty, stale and unavailable are different states. Stale event data disables event exclusions until refreshed.'],
-        ['Backup warning in the dashboard','Automatic hosted backup failed. The operator should check logs and storage; existing archives remain until the issue is fixed.'],
-        ['Session ended or password forgotten','Reload and sign in. Password reset is done by the server operator and keeps the workspace and recovery key. Demo changes cannot be recovered after expiry.'],
+        ['Backup warning in the dashboard','Automatic backup failed. Existing backups remain available; contact the workspace administrator if the warning continues.'],
+        ['Session ended or password forgotten','Reload and sign in. There is no self-service password reset; contact the workspace administrator. Demo changes cannot be recovered after expiry.'],
       ]}/>
-      <Note>Swingdesk is a single-process research application with no automated trade execution, no intraday monitoring and no web registration. Do not rely on it for order protection.</Note>
+      <Note>Swingdesk is a research workspace with no automated trade execution, no intraday monitoring and no web registration. Do not rely on it for order protection.</Note>
     </>
   },
   {
