@@ -1,0 +1,14 @@
+#!/bin/zsh
+set -eu
+cd "${0:A:h}"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+if /usr/bin/curl -fs --max-time 2 http://127.0.0.1:8765/api/status | /usr/bin/grep -q '"running"'; then
+  open http://127.0.0.1:8765
+  exit 0
+fi
+if [[ ! -f dist/index.html ]]; then
+  npm ci
+  npm run build
+fi
+echo "Keep this window open for weekday scans at 5 PM IST. Press Control-C to stop Swingdesk."
+exec python3 server.py --open

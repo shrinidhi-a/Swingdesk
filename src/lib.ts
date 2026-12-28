@@ -1,0 +1,70 @@
+export type Bar = [string, number, number, number, number, number]
+export type Stock = {
+  symbol:string; name:string; sector:string; rows:Bar[]; price:number; change:number; score:number;
+  setup:'Breakout'|'Pullback'|'Near breakout'|'Momentum'|'Weak trend'; eligible:boolean; sma20:number; sma50:number; vol:number; relative:number; rsi:number;
+  checks:[string,number,boolean][]; entry:number; stop:number; target:number
+}
+export type Market = {date:string; scanned:string; failed:string[]; indices:Record<string,Bar[]>; stocks:Stock[]}
+export type Fill = {
+  id:string; symbol:string; paper:boolean; day:string; qty:number; remaining:number;
+  price:number; fees:number; side:string; stop:number; target:number; note:string; pnl:number|null
+}
+export type Desk = {
+  rev:number; capital:number; risk:number; allocation:number; auto:boolean; read:string[]; watch:string[]
+}
+export type Status = {running:boolean; rev:number; error:string; today:string; backupError?:boolean}
+export type Data = {desk:Desk; market:Market; today:string; expected:string; symbols:string[];
+  real:Fill[]; paper:Fill[]; recorded:Fill[]; simulated:Fill[]; status:Status}
+export type Modal = {kind:string; symbol?:string; side?:string; lot?:Fill}
+export type Save = (action:string, fields:object, message?:string)=>Promise<boolean>
+export type Alert = {id:string; title:string; text:string; symbol:string; type:string}
+
+export const num = (v:number, places=2) => v.toLocaleString('en-IN',{minimumFractionDigits:places,maximumFractionDigits:places})
+export const cash = (v:number, places=2) => `${v<0?'−':''}₹${num(Math.abs(v),places)}`
+export const signed = (v:number) => `${v>0?'+':''}${num(v)}%`
+export const tone = (v:number) => v>0?'positive':v<0?'negative':'muted'
+export const date = (d:string, long=false) => new Date(d+'T12:00:00').toLocaleDateString('en-GB',
+  {day:'numeric',month:'short',year:long?'numeric':undefined})
+export const match = (r:Stock,text:string)=>(r.symbol+' '+r.name).toLowerCase().includes(text.trim().toLowerCase())
+export const sum = <T,>(rows:T[],value:(r:T)=>number) => rows.reduce((n,r)=>n+value(r),0)
+
+export async function api<T>(path:string, payload?:object):Promise<T>{
+  const response=await fetch('/api/'+path,payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
+  if(response.status===401&&path!=='login')window.dispatchEvent(new Event('swingdesk:expired'))
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Unable to reach Swingdesk.')
+  const body=await response.json()
+  if(!response.ok)throw Error(body.error)
+  return body
+}
+
+export function alerts(data:Data):Alert[]{
+  const {desk,market:{stocks,date}}=data
+  const list:Alert[]=[]
+  for(const lot of [...data.real,...data.paper]){
+    const s=stocks.find(s=>s.symbol===lot.symbol)
+    if(!s || lot.day>=date)continue
+    const bar=s.rows.at(-1)!
+    const stop=lot.stop>0 && bar[3]<=lot.stop
+    const target=lot.target>0 && bar[2]>=lot.target
+    if(stop || target)list.push({
+      id:`${date}-${lot.id}-${stop}-${target}`, symbol:s.symbol,type:stop?'negative':'positive',
+      title:`${s.symbol} · ${stop && target?'Both levels':stop?'Stop':'Target'} touched${lot.paper?' (paper)':''}`,
+      text:`Range: ${cash(bar[3])} – ${cash(bar[2])}. Check your broker for actual fills.`})
+  }
+  for(const s of stocks.filter(s=>s.eligible)){
+    const watched=desk.watch.includes(s.symbol)
+    list.push({id:`${date}-${s.symbol}`,symbol:s.symbol,type:'purple',
+      title:`${s.symbol} · ${s.setup}${watched?' · Watchlist':''}`,
+      text:`Score ${s.score}/100 · Next-session trigger ${cash(s.entry)}. Review risk before acting.`})
+  }
+  return list
+}
+
+export function sizing(data:Data,s:Stock,paper:boolean){
+  const {capital,allocation,risk}=data.desk
+  const used=sum(paper?data.paper:data.real,f=>f.remaining*(f.price+f.fees/f.qty))
+  const cashLeft=capital-used+sum(paper?data.simulated:data.recorded,f=>f.pnl??0)
+  return Math.max(0,Math.floor(Math.min(
+    capital*risk/100/(s.entry-s.stop), capital*allocation/100/s.entry, cashLeft/s.entry
+  )))
+}

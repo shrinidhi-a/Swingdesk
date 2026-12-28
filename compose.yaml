@@ -1,0 +1,60 @@
+name: swingdesk
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      SWING_DOMAIN: ${SWING_DOMAIN:?Set SWING_DOMAIN in .env}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    volumes:
+      - data:/data
+      - backups:/backups
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import os, urllib.request
+          request = urllib.request.Request("http://127.0.0.1:8765/healthz", headers={"Host": os.environ["SWING_DOMAIN"]})
+          urllib.request.urlopen(request, timeout=4)
+      interval: 30s
+      start_period: 15s
+      timeout: 6s
+      retries: 3
+    logging: &logs
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  proxy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      SWING_DOMAIN: ${SWING_DOMAIN:?Set SWING_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging: *logs
+
+volumes:
+  data:
+  backups:
+  caddy_data:
+  caddy_config:
