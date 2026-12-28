@@ -69,6 +69,7 @@ def validate(state):
             if plan["day"] != a["last"] or saved != dict(plan, kind="Plan", at=plan["saved"]):
                 raise ValueError("Unrecorded automated plan.")
         if (a["id"] in ids or cash != a["cash"] or realized != a["realized"] or cash < 0
+                or (a.get("stopped") and (a["active"] or pending))
                 or len(pending) != len(a["plans"]) or pending.intersection(book)
                 or round(sum(plan["budget"] for plan in a["plans"]), 2) > cash
                 or (a["daily"] and (a["daily"][-1]["day"] != a["last"] or a["daily"][-1]["equity"] != equity))
@@ -341,7 +342,8 @@ def change(payload, view):
             if strategy == "earnings" and not p.sources()[1]:
                 raise ValueError("Post-earnings requires dated releases.")
             config = dict(p.limits(payload), strategy=strategy, universe=group)
-            if any(a["config"] == config and a["version"] == version(strategy) for a in state["accounts"]):
+            if any(not a.get("stopped") and a["config"] == config and a["version"] == version(strategy)
+                   for a in state["accounts"]):
                 raise ValueError("This portfolio already exists. Choose different settings or resume it.")
             capital = config["capital"]
             a = dict(id=uuid.uuid4().hex, config=config, name=p.RULES[strategy].name,
@@ -351,7 +353,25 @@ def change(payload, view):
             event(a, stamp, "Started")
         else:
             a = next((a for a in state["accounts"] if a["id"] == payload.get("id")), None)
-            if not a or action != ("pause" if a["active"] else "resume"):
+            if not a:
+                raise ValueError("Unknown automated portfolio.")
+            if action in ("stop", "delete"):
+                if payload.get("confirmed") is not True:
+                    raise ValueError("Confirm this action first.")
+                if action == "delete":
+                    state["accounts"].remove(a)
+                else:
+                    if a.get("stopped"):
+                        raise ValueError("This portfolio has already stopped.")
+                    # Freeze at recorded marks. Stopping is never a simulated sale.
+                    for plan in a["plans"]:
+                        event(a, stamp, "Cancelled", symbol=plan["symbol"], signal=plan["day"],
+                              day=plan["due"], reason="Portfolio stopped")
+                    a.update(active=False, stopped=stamp, plans=[])
+                    event(a, stamp, "Stopped", reason="Final balances frozen at last recorded marks.")
+                save(state)
+                return report(state)
+            if a.get("stopped") or action != ("pause" if a["active"] else "resume"):
                 raise ValueError("Invalid automated portfolio action.")
             if a["version"] != version(a["config"]["strategy"]):
                 raise ValueError("Rule version changed. Start a new portfolio.")

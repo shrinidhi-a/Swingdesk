@@ -172,6 +172,51 @@ class Simulation(unittest.TestCase):
         self.assertTrue(any(e.get("reason") == "Paused at open" for e in a["events"]))
         self.assertEqual(a["last"], self.next)
 
+    def confirmed(self, account, action, **overrides):
+        fields = dict(action=action, id=account["id"], rev=f.read()["rev"], confirmed=True)
+        return server.write_api("/api/automated", {**fields, **overrides})["accounts"]
+
+    def test_stop_cancels_plans_permanently_and_allows_fresh_start(self):
+        original = self.start()
+        self.change("pause")
+        with self.assertRaisesRegex(ValueError, "Confirm"):
+            self.confirmed(original, "stop", confirmed=False)
+        stopped, = self.confirmed(original, "stop")
+        self.assertFalse(stopped["active"])
+        self.assertFalse(stopped["plans"])
+        self.assertEqual([e["kind"] for e in stopped["events"][-2:]], ["Cancelled", "Stopped"])
+        with self.assertRaises(ValueError):
+            self.change("resume")
+        with self.assertRaises(ValueError):
+            self.confirmed(stopped, "stop")
+        new = self.start(rev=f.read()["rev"])
+        self.assertNotEqual(original["id"], new["id"])
+        self.close(self.next, [102,103,101,102])
+        self.assertEqual(server.read_api("/api/automated")["accounts"][0], stopped)
+        self.assertIn(self.symbol, f.read()["accounts"][1]["book"])
+
+    def test_stop_freezes_open_lots_without_sale_and_delete_preserves_others(self):
+        journal = server.JOURNAL.read_bytes()
+        self.start()
+        self.start(rev=1, strategy="relative")
+        open_account = self.close(self.next, [102,103,101,102])
+        stopped, other = self.confirmed(open_account, "stop")
+        for key in ("cash", "equity", "realized", "unrealized", "book", "daily"):
+            self.assertEqual(stopped[key], open_account[key])
+        self.assertFalse(any(e["kind"] == "Sell" for e in stopped["events"]))
+        before = self.path.read_bytes()
+        for override in [dict(confirmed="yes"), dict(rev=0), dict(id="unknown")]:
+            with self.assertRaises(ValueError):
+                self.confirmed(stopped, "delete", **override)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.confirmed(stopped, "delete"), [other])
+        with self.assertRaises(ValueError):
+            server.read_api("/api/automated", stopped["id"])
+        self.assertEqual(self.confirmed(other, "delete"), [])
+        self.assertFalse(f.process(self.publish(self.after, [102,109,97,102])))
+        self.assertEqual(f.read()["accounts"], [])
+        self.assertEqual(server.JOURNAL.read_bytes(), journal)
+
     def test_missing_session_never_extends_entry_or_time_exit(self):
         self.start(days=2)
         self.start(rev=1, strategy="relative", days=1)

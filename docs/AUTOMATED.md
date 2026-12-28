@@ -26,6 +26,10 @@ Provisional data, older dates and snapshots arriving at or after the following o
 
 **Pause** freezes positions and suspends plans. Resume before their scheduled open to retain them. Pausing during the session cancels pending entries. A resumed portfolio skips any session already in progress for existing positions. Suspended periods are excluded from the holding clock. A disabled auto-scan stops scheduled downloads; a manual scan can still advance active accounts.
 
+**Stop** permanently ends the selected simulation and cancels its remaining plans. Open lots keep their last recorded prices without a simulated sale. The final results remain available for comparison and export. You can start a fresh portfolio with the same settings.
+
+**Delete** removes the selected portfolio and its entire ledger from the app after confirmation, including any open lots. Export the ledger first if you want a copy. Other simulations and manual journals are unaffected. Existing encrypted backups retain their original contents.
+
 Equity equals cash plus open quantities at their marks. Realized P&L includes both sides’ costs. Unrealized P&L deducts entry charges and uses the last mark without hypothetical selling costs. Daily P&L is the difference from the previous recorded equity; monthly returns use the equity immediately before the first recorded close of the month. Periods can be partial or span gaps. A dash means there was no observation.
 
 The server commits `.data/automated.json` separately from `desk.json`. It reconciles cash, inventory and realized results against the ledger before saving and during [encrypted backup verification and restore](DEPLOYMENT.md). Local and hosted installations are independent.

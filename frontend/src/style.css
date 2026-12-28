@@ -290,7 +290,8 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 .test p+p{margin-top:-10px}
 .backtest-mode{align-self:flex-start}
 .test-pages:not([hidden]){display:contents}
-.forward-detail{display:grid;gap:10px}
+.forward-detail{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.forward-detail .actions{flex-wrap:wrap}
 .forward-detail .flex,.forward-report .flex{flex-wrap:wrap;gap:14px}
 .forward-detail summary{color:var(--purple);font-size:13px;cursor:pointer}
 .forward-detail details p{margin-top:8px}
