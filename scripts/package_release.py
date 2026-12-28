@@ -8,7 +8,7 @@ OUTPUT = ROOT / "release" / "swingdesk-deploy.tar.gz"
 SOURCES = [
     ".dockerignore", ".env.example", ".gitignore", "compose.yaml", "Dockerfile", "README.md",
     "deployment/Caddyfile", "docs/DEPLOYMENT.md", "scripts/deploy.sh", "data/nifty500.csv",
-    "docs/screenshots/overview.png", "docs/screenshots/screener.png", "docs/screenshots/intraday.png",
+    "docs/screenshots/overview.png", "docs/screenshots/screener.png",
     "backend/__init__.py", "backend/requirements.in", "backend/requirements.txt",
     "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py",
     "backend/portfolio.py", "tests/test_portfolio.py", "frontend/src/comparison.tsx", "docs/BACKTEST.md",

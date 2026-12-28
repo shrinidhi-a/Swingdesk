@@ -19,7 +19,7 @@ URL = f"http://127.0.0.1:{PORT}"
 JOURNAL = m.DATA / "desk.json"
 lock = threading.RLock()
 comparison_lock = threading.Lock()
-status = {"running": False, "error": "", "intradayError": "", "job": "", "rev": 0}
+status = {"running": False, "error": "", "rev": 0}
 
 
 def default_state():
@@ -119,42 +119,23 @@ def save(action, payload):
         status["rev"] += 1
 
 
-def focus_symbols(desk):
-    symbols = set(desk["watch"])
-    for paper in (False, True):
-        lots, _ = ledger(desk["fills"], paper)
-        symbols.update(lot["symbol"] for lot in lots)
-    return symbols
-
-
-def perform_scan(job, clock, focus):
+def perform_scan():
     error = ""
     try:
-        if job == "close":
-            m.scan()
-        else:
-            m.scan_intraday(clock, focus, job == "full")
+        m.scan()
     except Exception as exc:
         error = str(exc)
     finally:
         with lock:
-            status["error" if job == "close" else "intradayError"] = error
-            status.update(running=False, job="", rev=status["rev"]+1)
+            status.update(error=error, running=False, rev=status["rev"]+1)
 
 
-def start_scan(job="close"):
+def start_scan():
     with lock:
         if status["running"]:
             return False
-        clock = m.now()
-        focus = set()
-        if job != "close":
-            check(m.market_open(clock), "Intraday scans run from 09:15 to 15:30 IST on NSE trading days.")
-            focus = focus_symbols(state())
-            if job == "focus" and not focus:
-                return False
-        status.update(running=True, job=job)
-        threading.Thread(target=perform_scan, args=(job, clock, focus), daemon=True).start()
+        status["running"] = True
+        threading.Thread(target=perform_scan, daemon=True).start()
         return True
 
 
@@ -171,40 +152,19 @@ def scan_due(info, clock):
                 and clock.hour in (18, 19) and m.trading_day(clock.date()))
 
 
-def intraday_due(data, clock, focus):
-    """Catch up once per slot, including after sleep or restart. A full pass covers focus too."""
-    if not m.market_open(clock):
-        return None
-    quarter = clock.replace(minute=clock.minute // 15 * 15, second=0, microsecond=0)
-    hourly = quarter.replace(minute=15)
-    if hourly > quarter:
-        hourly -= dt.timedelta(hours=1)
-    if data["full"] < hourly.isoformat(timespec="seconds"):
-        return "full"
-    if focus and data["focus"] < quarter.isoformat(timespec="seconds"):
-        return "focus"
-    return None
-
-
 def scheduler():
-    last_close = last_intraday = calendar_hour = None
+    last_close = calendar_hour = None
     while True:
         try:
             clock = m.now()
             hour = clock.strftime("%Y%m%d%H")
-            slot = (hour, clock.minute // 15)
-            desk = state()
-            if desk["auto"] and not status["running"]:
+            if state()["auto"] and not status["running"]:
                 if calendar_hour != hour:
                     calendar_hour = hour
                     m.refresh_calendar()
                 if last_close != hour and scan_due(m.snapshot(), clock):
                     if start_scan():
                         last_close = hour
-                elif last_intraday != slot and m.market_open(clock):
-                    job = intraday_due(m.intraday(clock), clock, focus_symbols(desk))
-                    if job and start_scan(job):
-                        last_intraday = slot
         except Exception as exc:
             status["error"] = str(exc)
         time.sleep(20)
@@ -242,7 +202,7 @@ def dashboard():
         return dict(desk=desk, real=real, recorded=recorded, paper=paper, simulated=simulated,
                     market=market, status=status.copy(),
                     symbols=sorted(m.UNIVERSE), today=clock.date().isoformat(),
-                    intraday=m.intraday(clock), expected=expected,
+                    expected=expected,
                     companies={s: dict(symbol=s, name=name, sector=sector, size=m.SIZES[s])
                                for s, (name, sector) in m.UNIVERSE.items()})
 
@@ -254,8 +214,7 @@ def read_api(path, symbol=""):
         return dashboard()
     if path == "/api/status":
         clock = m.now()
-        return dict(status, today=clock.date().isoformat(), marketOpen=m.market_open(clock),
-                    expected=m.expected_close(clock))
+        return dict(status, today=clock.date().isoformat(), expected=m.expected_close(clock))
     if path == "/api/history":
         check(symbol in m.UNIVERSE)
         return m.snapshot().get("quotes", {}).get(symbol, [])[-253:]
@@ -275,9 +234,8 @@ def write_api(path, p):
         finally:
             comparison_lock.release()
     if path == "/api/scan":
-        job = p.get("job", "close")
-        check(job in ("close", "full"))
-        start_scan(job)
+        check(not p or p == {"job": "close"}, "Only closing scans are supported.")
+        start_scan()
         return status.copy()
     if path == "/api/backtest":
         check(p["symbol"] in m.UNIVERSE or p["symbol"] in m.GROUPS or p["symbol"] == "All")

@@ -6,16 +6,16 @@ import './style.css'
 import {alerts,api,date,signed,tone,type Data,type Modal,type Save,type Status} from './lib'
 import {Breadth,PriceChart} from './charts'
 import {MarketCondition} from './conditions'
-import {Detail,Intraday,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
+import {Detail,PendingDetail,Research,Scanner,StockSearch,type Props} from './research'
 import {Backtest,Book,Levels,Mode,Settings,TradeForm} from './trading'
 import {Access,SignOut} from './session'
 
 const sections=[
-  [['Overview',LayoutGrid],['Screener',ScanLine],['Intraday',Radar],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
+  [['Overview',LayoutGrid],['Screener',ScanLine],['Watchlist',Bookmark],['Portfolio',BriefcaseBusiness],['Trade journal',BookOpen]],
   [['Backtest',FlaskConical],['Alerts',Bell]]
 ] as const
 const titles:Record<string,string>={
-  Overview:'Market overview',Screener:'Stock screener',Intraday:'Intraday scanner',Watchlist:'Watchlist',Portfolio:'Portfolio',
+  Overview:'Market overview',Screener:'Stock screener',Watchlist:'Watchlist',Portfolio:'Portfolio',
   'Trade journal':'Trade journal',Backtest:'Backtest',Alerts:'Alerts'
 }
 
@@ -67,7 +67,6 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
   const [modal,show]=useState<Modal>()
   const [paper,setPaper]=useState(false)
   const [busy,running]=useState(false),[offline,disconnect]=useState(false)
-  const [marketOpen,setMarketOpen]=useState(false)
   const [pop,setPop]=useState(''),[error,setError]=useState('')
   const [collapsed,collapse]=useState(false),[mobile,menu]=useState(false)
   const version=useRef(-1), today=useRef(''), expected=useRef(''), wasRunning=useRef(false),saving=useRef(false)
@@ -84,18 +83,17 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
   function go(p:string){open();setPage(p);window.scrollTo(0,0)}
   async function scan(){
     running(true)
-    try{await api('scan',{job:page==='Intraday'?'full':'close'});wasRunning.current=true}
+    try{await api('scan',{});wasRunning.current=true}
     catch(e){running(false);notify((e as Error).message)}
   }
   useEffect(()=>{
     async function refresh(){
       try{
         const s=await api<Status>('status')
-        setMarketOpen(!!s.marketOpen)
         setData(d=>d&&d.status.backupError!==s.backupError?{...d,status:{...d.status,backupError:s.backupError}}:d)
         if(version.current!==s.rev || today.current!==s.today || (s.expected&&expected.current!==s.expected) || wasRunning.current&&!s.running){
           accept(await api<Data>('desk'))
-          if(wasRunning.current&&!s.running)notify(s.error||s.intradayError?'Scan finished · check data warnings':'Scan complete')
+          if(wasRunning.current&&!s.running)notify(s.error?'Scan finished · check data warnings':'Scan complete')
         }
         wasRunning.current=s.running
         running(s.running)
@@ -131,10 +129,9 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
   const stock=market.stocks.find(s=>s.symbol===modal?.symbol)
   const unread=alerts(data).filter(a=>!desk.read.includes(a.id)).length
   const book=['Trade journal','Portfolio'].includes(page)
-  const intraday=page==='Intraday'
   const props={data,open,save,paper,go}
   const warning=offline?'Connection lost. Displaying cached data.':[
-    data.status.error, intraday&&data.status.intradayError,
+    data.status.error,
     market.date<data.expected&&`Last available close: ${date(market.date,true)}. A newer session may be missing.`,
     (market.stocks.length!==data.symbols.length || market.failed.length>0)&&
       `Close: ${market.stocks.length}/${data.symbols.length} stocks scored. ${market.failed.length} feed requests failed. Scores need 51 sessions.`
@@ -154,7 +151,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
       <div className="aside-foot">
         <button className="auto" onClick={()=>open({kind:'Settings'})}>
           <div><Radar size={18}/><b>Auto-scan</b><i className={desk.auto&&!offline?'green':''}/></div>
-          <small>{busy?'Scanning…':!desk.auto?'Paused':offline?'Disconnected':'15 min · Hourly · 5 PM IST'}</small>
+          <small>{busy?'Scanning…':!desk.auto?'Paused':offline?'Disconnected':'Trading days · 5 PM IST'}</small>
         </button>
         <button className="nav-item" title="Settings" onClick={()=>open({kind:'Settings'})}><Settings2 size={19}/><span>Settings</span></button>
       </div>
@@ -166,7 +163,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         <button className="compact-brand" onClick={()=>go('Overview')}><img src="/mark.svg" width="29" height="29" alt=""/><span>Swingdesk</span></button>
         <span className="divider"/>
         <button className="search" onClick={()=>open({kind:'Search stocks'})}><Search size={17}/><span>Search stocks...</span><kbd>⌘ K</kbd></button>
-        <div className="header-right"><span className="status"><i className={offline?'':'green'}/>NSE · {intraday?'Delayed quotes':'End of day'}</span>
+        <div className="header-right"><span className="status"><i className={offline?'':'green'}/>NSE · End of day</span>
           <span className="divider"/>
           <button className="icon bell" aria-label="Show alerts" onClick={()=>go('Alerts')}><Bell size={20}/>{!!unread&&<i/>}</button>
           <button className="avatar" title={username} aria-label="Account settings" onClick={()=>open({kind:'Settings'})}>{username?.[0].toUpperCase()||'S'}</button>
@@ -175,9 +172,9 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
       </header>
       <main>
         <div className="page-head">
-          <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(intraday?data.today:market.date,true)} <span>·</span> {intraday?(marketOpen?'NSE session · Delayed':'Outside regular hours'):'NSE close'}</div></div>
+          <div><h1>{titles[page]}</h1><div className="subtitle"><CalendarDays size={14}/> {date(market.date,true)} <span>·</span> NSE close</div></div>
           <div className="actions">
-            {book?<Mode paper={paper} setPaper={setPaper}/>:<button className="btn" disabled={busy||offline||(intraday&&!marketOpen)} onClick={scan}><RefreshCw className={busy?'spin':''} size={16}/>{busy?'Scanning…':intraday?'Refresh quotes':'Run scan'}</button>}
+            {book?<Mode paper={paper} setPaper={setPaper}/>:<button className="btn" disabled={busy||offline} onClick={scan}><RefreshCw className={busy?'spin':''} size={16}/>{busy?'Scanning…':'Run scan'}</button>}
             <button className="btn primary" onClick={()=>open({kind:'Log trade'})}><Plus size={18}/>Log {paper?'paper ':''}trade</button>
           </div>
         </div>
@@ -187,7 +184,6 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
           <MarketCondition market={market} offline={offline}/>
           <div className="charts"><PriceChart series={market.indices}/><Breadth market={market}/></div>
         </>}
-        {intraday&&<Intraday {...props}/>}
         {['Overview','Screener','Watchlist'].includes(page)&&<Scanner {...props} key={page} mode={page}/>}
         {page==='Overview'&&<Sectors {...props}/>}
         {book&&<Book {...props} journal={page==='Trade journal'}/>}

@@ -85,7 +85,7 @@ export function Comparison({close}:{close:string}){
         </fieldset>
         <p>Blank dates use all completed sessions after warm-up. Both rules require a close above SMA50.
           Broad score ranks by points first. All rules then rank by 20-session relative strength and symbol. Entries expire the next session.
-          Stops take priority on ambiguous bars. Delivery or intraday charges include estimated STT, stamp duty, exchange and SEBI fees and GST.
+          Stops take priority on ambiguous bars. Delivery and same-day charges include estimated STT, stamp duty, exchange and SEBI fees and GST.
           Slippage applies on both sides (1 bp = 0.01%). Excludes dividends, DP charges and income tax.</p>
       </details>
       <div className="compare-action">

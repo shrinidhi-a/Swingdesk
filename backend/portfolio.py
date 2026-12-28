@@ -124,11 +124,11 @@ def settings(raw):
     return result
 
 
-def costs(turnover, buy, brokerage, intraday=False):
+def costs(turnover, buy, brokerage, same_day=False):
     """Estimated NSE equity fees per side, rupees. Slippage is in fill prices."""
     service = brokerage + turnover * SERVICE_RATE
-    stt = (0 if buy else .00025) if intraday else DELIVERY_STT
-    stamp = (.00003 if intraday else DELIVERY_STAMP) if buy else 0
+    stt = (0 if buy else .00025) if same_day else DELIVERY_STT
+    stamp = (.00003 if same_day else DELIVERY_STAMP) if buy else 0
     return round(service * GST_MULTIPLIER + turnover * (stt + stamp), 2)
 
 

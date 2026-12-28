@@ -63,8 +63,8 @@ export function Settings({data,save}:Props){
       <NumberBox name="allocation" label="Max per trade (%)" min={1} max={100} value={d.allocation}/></div>
     <p>Position size uses the lowest limit from available cash, allocation and planned stop risk. These are planning limits only. Gaps and costs can increase losses.</p>
     <label className="toggle"><input type="checkbox" name="auto" defaultChecked={d.auto}/>Automatic scans</label>
-    <p>Regular NSE days, 09:15–15:30 IST: Nifty 500 hourly, watchlist and open positions every 15 minutes. Closing scan at 5 PM IST with catch-up after restart. Setups and alerts use completed sessions only. No live stop orders.</p>
-    <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · Yahoo Finance daily and intraday prices · NSE daily reports for missing REIT history · Screener.in ratios · Google News. Prices may be delayed or revised. Review corporate actions manually.</p>
+    <p>The Nifty 500 closing scan runs at 5 PM IST on NSE trading days and catches up after restart. Manual scans also use completed sessions only. Manage stop orders with your broker.</p>
+    <div className="sources"><b>Data sources</b><p>Nifty 500 list saved 28 Dec 2026 · Yahoo Finance daily prices · NSE daily reports for missing REIT history · Screener.in ratios · Google News. Prices may be revised. Review corporate actions manually.</p>
     <p>Trade records are saved on the computer running Swingdesk. Opening a stock requests public company data. No broker access.</p></div>
     <button className="btn primary">Save settings</button>
   </form>

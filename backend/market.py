@@ -1,4 +1,4 @@
-"""Completed daily bars, separate intraday quotes and long-only research rules."""
+"""Completed daily bars and long-only research rules."""
 import csv
 import datetime as dt
 import html
@@ -67,10 +67,6 @@ def trading_day(day):
     return day.weekday() < 5 and (not CALENDAR.exists() or day.isoformat() not in json.loads(CALENDAR.read_text()))
 
 
-def market_open(clock):
-    return 555 <= clock.hour * 60 + clock.minute < 930 and trading_day(clock.date())
-
-
 def expected_close(clock):
     day = dt.date.fromisoformat(session_limit(clock))
     while not trading_day(day):
@@ -110,17 +106,12 @@ def fetch(url):
         return response.read(4_000_000)
 
 
-def chart(symbol, params):
+def candles(symbol, limit):
     ticker = urllib.parse.quote(INDICES.get(symbol, symbol + ".NS"))
-    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?{params}")
+    body = fetch(f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=2y")
     result = json.loads(body)["chart"]["result"][0]
     if result["meta"]["symbol"] != urllib.parse.unquote(ticker) or result["meta"]["currency"] != "INR":
         raise ValueError("Unexpected security")
-    return result
-
-
-def candles(symbol, limit):
-    result = chart(symbol, "interval=1d&range=2y")
     q = result["indicators"]["quote"][0]
     rows = {}
     for i, t in enumerate(result["timestamp"]):
@@ -168,62 +159,6 @@ def collect(symbols, load):
 
     with ThreadPoolExecutor(4) as pool:
         return dict(pool.map(attempt, symbols))
-
-
-def intraday_quote(symbol, day):
-    # Yahoo publishes current NSE REIT metadata under its RR-series ticker.
-    ticker = symbol + "-RR" if MEMBERS[symbol]["Series"] == "RR" else symbol
-    meta = chart(ticker, "interval=5m&range=1d")["meta"]
-    stamp = dt.datetime.fromtimestamp(meta["regularMarketTime"], IST)
-    if stamp.date() != day or stamp > now() + dt.timedelta(minutes=1) or not 555 <= stamp.hour*60+stamp.minute <= 930:
-        raise ValueError("Quote outside this session")
-    price, high, low, prior = (meta[k] for k in (
-        "regularMarketPrice", "regularMarketDayHigh", "regularMarketDayLow", "chartPreviousClose"))
-    if not all(math.isfinite(v) and v > 0 for v in (price, high, low, prior)) or not low <= price <= high:
-        raise ValueError("Invalid intraday range")
-    return dict(price=round(price, 2), high=round(high, 2), low=round(low, 2),
-                change=round(pct(price, prior), 2), at=stamp.isoformat(timespec="seconds"))
-
-
-def intraday(clock):
-    path = DATA / "intraday.json"
-    data = json.loads(path.read_bytes()) if path.exists() else {}
-    day = clock.date().isoformat()
-    if data.get("date") != day:
-        return dict(date=day, quotes={}, failed=[], full="", focus="")
-    return data
-
-
-def scan_intraday(clock, focus, full):
-    """Never merge unfinished prices into the daily cache or backtests."""
-    if not market_open(clock):
-        raise ValueError("Outside regular NSE hours.")
-    data = intraday(clock)
-    priority = sorted(set(focus) & UNIVERSE.keys())
-    symbols = priority + ([s for s in UNIVERSE if s not in priority] if full else [])
-    if not symbols:
-        return
-    quotes = data["quotes"]
-    failed = set(data["failed"])
-    updates = collect(symbols, lambda s: intraday_quote(s, clock.date()))
-    for symbol, quote in updates.items():
-        if not quote or quote["at"] < quotes.get(symbol, {}).get("at", ""):
-            failed.add(symbol)
-        else:
-            failed.discard(symbol)
-            quotes[symbol] = quote
-    stamp = clock.isoformat(timespec="seconds")
-    if full:
-        data["full"] = stamp
-    if priority:
-        data["focus"] = stamp
-    data["failed"] = sorted(failed)
-    path = DATA / "intraday.json"
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(data, allow_nan=False))
-    temp.replace(path)
-    if not any(updates.values()):
-        raise RuntimeError("No new intraday quotes. Check provider availability and timestamps.")
 
 
 def reit_bars(day):

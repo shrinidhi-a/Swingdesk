@@ -60,7 +60,7 @@ class Execution(unittest.TestCase):
         self.assertEqual(account.trades[0]["exit"], 85)
         self.assertEqual(account.cash, 100000 + account.trades[0]["pnl"])
 
-    def test_same_bar_stop_first_and_intraday_fees_once(self):
+    def test_same_bar_stop_first_and_same_day_fees_once(self):
         account = p.Portfolio(config(slippage=10, brokerage=20))
         account.step("breakout", [("A", plan())], {"A": bar("02", 100, 120, 90)}, False)
         t = account.trades[0]

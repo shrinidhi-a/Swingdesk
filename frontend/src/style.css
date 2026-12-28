@@ -172,9 +172,6 @@ tbody tr:last-child td{border:0}
 .risk-medium{background:#fff4de;color:#925405}
 .risk-high{background:#ffedef;color:#ba3344}
 .monogram{display:grid;place-items:center;width:32px;height:32px;flex:none;background:#f0edff;color:#6144ce;font-size:12px;font-weight:650;border-radius:50%}
-.quotes tbody tr{cursor:pointer}
-.quotes tbody tr:hover{background:#fbfbff}
-.quotes small{font-size:11px}
 .more{margin:16px auto}
 .name img{width:34px;height:34px;flex:none;object-fit:contain;border-radius:9px;padding:3px;background:white;box-shadow:0 0 0 1px #ebeef3}
 .name b{display:block;color:#232639;font-weight:660;letter-spacing:-.14px;font-size:13px}
@@ -441,10 +438,10 @@ form label input,form label select,textarea{font-weight:440;width:100%}
   .stocks tr>:first-child{border-right:none}
 }
 @media(max-width:690px){
-  .stocks .identity,.quotes .identity{grid-template-columns:auto;gap:2px}
-  .stocks .index-badge,.quotes .index-badge{grid-row:3;font-size:9.5px;padding:2px 4px}
+  .stocks .identity{grid-template-columns:auto;gap:2px}
+  .stocks .index-badge{grid-row:3;font-size:9.5px;padding:2px 4px}
   .table-card .name small{margin:0;line-height:1.25}
-  .stocks td,.quotes td{height:72px}
+  .stocks td{height:72px}
   .stocks th,.stocks td{padding:0 5px;font-size:12px}
   .stocks tr>:first-child{padding-left:12px}
   .stocks .name b{font-size:12px}
@@ -459,9 +456,6 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 }
 @media(max-width:539px){
   .monogram{width:24px;height:24px;font-size:10px}
-  .quotes td,.quotes th{font-size:12px;padding:0 7px}
-  .quotes .name small{max-width:84px}
-  .quotes .name b{font-size:11px}
   .stocks .setup{display:none}
   .stocks tr>:first-child{border-right:none;padding-left:10px}
   .stocks th,.stocks td{padding:0 4px;font-size:11px}

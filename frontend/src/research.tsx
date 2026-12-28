@@ -16,8 +16,8 @@ export function Name({s}:{s:Company}){
       <small title={s.name}>{s.name.replace(' Ltd.','')}</small></div></div>
 }
 
-function Risk({s}:{s?:Stock}){
-  if(s?.riskScore==null)return <span className="muted" title="Insufficient closing data">—</span>
+function Risk({s}:{s:Stock}){
+  if(s.riskScore==null)return <span className="muted" title="Insufficient closing data">—</span>
   const score=s.riskScore, level=score<34?'Low':score<67?'Medium':'High'
   return <span className={`risk-badge risk-${level.toLowerCase()}`}
     title={`${level} relative volatility · ${score}/100 · 14-day ATR ${num(s.atrPct)}% of close`}>
@@ -43,60 +43,8 @@ function Universe({size,set}:{size:number;set:(n:number)=>void}){
     {universes.map(n=><option key={n} value={n}>Nifty {n}</option>)}</select>
 }
 
-export function QuotePrice({data,symbol}:{data:Data;symbol:string}){
-  const q=data.intraday.quotes[symbol]
-  if(!q)return <>—</>
-  const priority=data.desk.watch.includes(symbol)||[...data.real,...data.paper].some(l=>l.symbol===symbol)
-  const stale=data.intraday.failed.includes(symbol)||Date.now()-Date.parse(q.at)>(priority?25:70)*60000
-  return <>{cash(q.price)}<small className={stale?'amber':''}>{q.at.slice(11,16)} IST{stale?' · older':''}</small></>
-}
-
 function More({count,total,more}:{count:number;total:number;more:()=>void}){
   return count<total?<button className="more link" onClick={more}>Show more · {count} of {total}</button>:null
-}
-
-export function Intraday({data,open,save}:Props){
-  const [size,setSize]=useState(500),[query,setQuery]=useState(''),[group,setGroup]=useState('All stocks')
-  const [sort,setSort]=useState('Top gainers'),[count,setCount]=useState(50)
-  const {intraday:day,market}=data
-  const positions=new Set([...data.real,...data.paper].map(l=>l.symbol))
-  const watched=new Set(data.desk.watch)
-  const stocks=new Map(market.stocks.map(s=>[s.symbol,s]))
-  const showTriggers=market.date===data.expected&&market.date<day.date
-  const rows=Object.values(data.companies).filter(s=>s.size<=size&&match(s,query)).map(s=>{
-    const q=day.quotes[s.symbol],stock=stocks.get(s.symbol),entry=showTriggers&&stock?.eligible?stock.entry:undefined
-    return {s,q,entry,touched:q&&entry&&q.high>=entry,tracked:positions.has(s.symbol)||watched.has(s.symbol)}
-  }).filter(r=>group==='All stocks'||(group==='Watchlist & positions'?r.tracked:group==='Entry touched'?r.touched:!r.q))
-  rows.sort((a,b)=>sort==='Symbol'?a.s.symbol.localeCompare(b.s.symbol):
-    !a.q||!b.q?Number(!!b.q)-Number(!!a.q):sort==='Latest quote'?b.q.at.localeCompare(a.q.at):
-    sort==='Top gainers'?b.q.change-a.q.change:a.q.change-b.q.change)
-  return <section className="card table-card">
-    <div className="section-head"><div className="flex"><h2>Session quotes</h2><span className="count">{rows.length}</span></div>
-      <label className="inline-search"><Search size={15}/><input aria-label="Filter quotes" placeholder="Filter stocks" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-    <div className="filters">
-      <Universe size={size} set={setSize}/>
-      <select aria-label="Show quotes" value={group} onChange={e=>setGroup(e.target.value)}>
-        {['All stocks','Watchlist & positions','Entry touched','Missing quotes'].map(g=><option key={g}>{g}</option>)}</select>
-      <select aria-label="Sort quotes" value={sort} onChange={e=>setSort(e.target.value)}>
-        {['Top gainers','Top losers','Latest quote','Symbol'].map(g=><option key={g}>{g}</option>)}</select>
-    </div>
-    <div className="note">Today’s quotes: {Object.keys(day.quotes).length}/{data.symbols.length} · Full scan: {day.full?day.full.slice(11,16)+' IST':'—'} · Watchlist &amp; positions: {day.focus?day.focus.slice(11,16)+' IST':'—'}
-      {!!day.failed.length&&<b className="amber"> · {day.failed.length} unavailable or retained</b>}
-      <br/>Prices may be delayed. {market.date===data.expected&&market.date<day.date?'“Touched” means today’s high reached the prior close’s trigger.':'Triggers are hidden until the next session with a current prior close.'} Confirm execution with your broker.</div>
-    {rows.length?<div className="scroll"><table className="quotes">
-      <thead><tr><th>Stock</th><th>Last / IST</th><th>Day change</th><th>Risk score</th><th>Low</th><th>High</th><th>Entry trigger</th><th/></tr></thead>
-      <tbody>{rows.slice(0,count).map(({s,q,entry,touched})=>
-        <tr key={s.symbol} onClick={()=>open({kind:'detail',symbol:s.symbol})}>
-          <td><button className="plain"><Name s={s}/></button></td><td><QuotePrice data={data} symbol={s.symbol}/></td>
-          <td className={q?tone(q.change):'muted'}>{q?signed(q.change):'—'}</td>
-          <td><Risk s={stocks.get(s.symbol)}/></td>
-          <td>{q?cash(q.low):'—'}</td><td>{q?cash(q.high):'—'}</td>
-          <td>{entry?cash(entry):'—'}{touched&&<small className="positive">Touched</small>}</td>
-          <td><BookmarkButton s={s} data={data} save={save}/></td>
-        </tr>)}</tbody></table></div>:<div className="empty">No stocks match these filters.</div>}
-    <More count={count} total={rows.length} more={()=>setCount(count+50)}/>
-    <div className="note">Risk score uses the {date(market.date,true)} close. Higher scores mean higher volatility relative to the other scored stocks.<br/>09:15–15:30 IST on regular NSE days · All 500 hourly · Watchlist and open actual and paper positions every 15 minutes. Older quotes are flagged after 70 or 25 minutes respectively, or when a refresh fails. Scores and alerts use completed sessions.</div>
-  </section>
 }
 
 export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
@@ -165,8 +113,7 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
     <div className="note"><b>Risk score (0–100)</b> ranks recent volatility across scored Nifty 500 stocks. Higher means more volatile.
       {!home&&<><br/><b>Broad</b> shows the experimental score and data coverage. Open a stock for all eight contributions. Scores rank stocks and do not estimate win probability.
         {data.market.ranking.error&&<span className="amber"> {data.market.ranking.error}</span>}</>}
-      <br/>A setup needs a score of 65+ and a close above the 50-day average. <button className="inline-link" onClick={()=>go('Backtest')}>Check historical results</button> before using these levels.
-      <br/><button className="inline-link" onClick={()=>go('Intraday')}>View intraday prices</button> · {Object.keys(data.intraday.quotes).length} quotes today · May be delayed.</div>
+      <br/>A setup needs a score of 65+ and a close above the 50-day average. <button className="inline-link" onClick={()=>go('Backtest')}>Check historical results</button> before using these levels.</div>
   </section>
 }
 
@@ -203,7 +150,6 @@ export function Detail({data,open,save,paper,s}:{s:Stock}&Props){
   return <>
     <div className="detail-head"><Name s={s}/><BookmarkButton s={s} data={data} save={save}/></div>
     <div className="flex detail-info">{s.sector} · {date(data.market.date,true)} <span className={tone(s.change)}>{signed(s.change)} at close</span></div>
-    {data.intraday.quotes[s.symbol]&&<div className="banner">Intraday · <QuotePrice data={data} symbol={s.symbol}/> · May be delayed</div>}
     {history?<PriceChart series={{[s.symbol]:history}} stock/>:<p>{failed?'Chart unavailable.':'Loading chart…'}</p>}
     <div className="section-head"><h2>Risk score</h2><Risk s={s}/></div>
     <p>The 14-session average true range is <b>{num(s.atrPct)}% of the closing price</b>. The score ranks that percentage across {data.market.stocks.length} stocks at this close, from 0 (least volatile) to 100 (most volatile). It does not predict the chance of a loss.</p>
@@ -240,7 +186,6 @@ export function StockSearch({data,open}:Props){
 
 export function PendingDetail({data,save,open,s}:{s:Company}&Props){
   return <><div className="detail-head"><Name s={s}/><BookmarkButton s={s} data={data} save={save}/></div>
-    <p>Intraday · <QuotePrice data={data} symbol={s.symbol}/></p>
     <p>No score for this close. A setup needs current prices and at least 51 trading sessions of history.</p>
     <Research symbol={s.symbol}/>
     <button className="btn" onClick={()=>open({kind:'Log trade',symbol:s.symbol})}>Log trade</button></>

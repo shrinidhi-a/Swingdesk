@@ -25,11 +25,9 @@ export type Fill = {
 export type Desk = {
   rev:number; capital:number; risk:number; allocation:number; auto:boolean; read:string[]; watch:string[]
 }
-export type Status = {running:boolean; job:string; rev:number; error:string; intradayError:string; today:string; backupError?:boolean; marketOpen?:boolean;expected?:string}
-export type Quote = {price:number; high:number; low:number; change:number; at:string}
+export type Status = {running:boolean; rev:number; error:string; today:string; backupError?:boolean; expected?:string}
 export type Data = {desk:Desk; market:Market; today:string; expected:string; symbols:string[];
   companies:Record<string,Company>;
-  intraday:{date:string; quotes:Record<string,Quote>; failed:string[]; full:string; focus:string};
   real:Fill[]; paper:Fill[]; recorded:Fill[]; simulated:Fill[]; status:Status}
 export type Modal = {kind:string; symbol?:string; side?:string; lot?:Fill}
 export type Save = (action:string, fields:object, message?:string)=>Promise<boolean>

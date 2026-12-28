@@ -73,70 +73,46 @@ class ScanTests(unittest.TestCase):
         info = dict(date="2026-12-24", scanned=clock.isoformat(), failed=[], quotes={"ITC": []})
         self.assertTrue(server.scan_due(info, clock))
 
-    def test_intraday_slots_and_restarts(self):
-        clock = dt.datetime(2026, 12, 28, 9, 15, tzinfo=m.IST)
-        with tempfile.TemporaryDirectory() as temp, patch.object(m, "CALENDAR", Path(temp)/"holidays.json"):
-            data = dict(full="", focus="")
-            def job(minutes, tracked=True):
-                return server.intraday_due(data, clock+dt.timedelta(minutes=minutes), tracked)
-            self.assertIsNone(job(-1))
-            self.assertEqual(job(0), "full")
-            data.update(full=clock.isoformat(), focus=clock.isoformat())
-            self.assertIsNone(job(14))
-            self.assertIsNone(job(15, False))
-            self.assertEqual(job(15), "focus")
-            data["focus"] = (clock+dt.timedelta(minutes=18)).isoformat()
-            self.assertIsNone(job(29))
-            self.assertEqual(job(45), "focus")
-            self.assertEqual(job(60), "full")
-            self.assertEqual(job(374), "full")
-            self.assertIsNone(job(375))
-            self.assertIsNone(job(5*1440))
-            m.CALENDAR.write_text('["2026-12-28"]')
-            self.assertIsNone(job(60))
+    def test_scheduler_waits_for_close_and_runs_once(self):
+        start = dt.datetime(2026, 12, 29, 9, tzinfo=m.IST)
+        times = [start + dt.timedelta(minutes=i) for i in range(0, 511, 15)]
+        info = dict(date="2026-12-28", scanned="2026-12-28T17:03:00+05:30", failed=[])
+        calls = []
+        with tempfile.TemporaryDirectory() as temp, patch.object(m, "CALENDAR", Path(temp)/"holidays.json"), \
+                patch.object(server, "state", return_value=dict(server.default_state(), watch=["ITC"])), \
+                patch.object(m, "snapshot", return_value=info), patch.object(m, "refresh_calendar"), \
+                patch.object(m, "now", side_effect=times) as now, \
+                patch.object(server, "start_scan", side_effect=lambda: calls.append(times[now.call_count-1]) or True), \
+                patch.object(server.time, "sleep", side_effect=[None]*(len(times)-1)+[StopIteration]):
+            with self.assertRaises(StopIteration):
+                server.scheduler()
+        self.assertEqual(calls, [start.replace(hour=17)])
 
-    def test_focus_is_union_of_watch_and_both_open_books(self):
-        desk = server.default_state()
-        desk["watch"] = ["ITC"]
-        for symbol, paper, side in [("ABB", True, "Buy"), ("ACC", False, "Buy"),
-                                    ("INFY", False, "Buy"), ("INFY", False, "Sell")]:
-            server.update(desk, "fill", dict(symbol=symbol, paper=paper, side=side, price=100, qty=1,
-                                             day="2026-01-02", fees=0, stop=0, target=0))
-        self.assertEqual(server.focus_symbols(desk), {"ITC", "ABB", "ACC"})
+    def test_manual_scan_only_accepts_close(self):
+        with patch.object(server, "start_scan") as start:
+            for job in ("full", "focus", "unknown"):
+                with self.assertRaisesRegex(ValueError, "closing"):
+                    server.write_api("/api/scan", {"job": job})
+            start.assert_not_called()
+            server.write_api("/api/scan", {})
+            start.assert_called_once_with()
 
-    def test_intraday_rejects_old_or_invalid_quotes(self):
-        clock = dt.datetime(2026, 12, 28, 10, 17, tzinfo=m.IST)
-        meta = dict(regularMarketPrice=105, regularMarketDayHigh=106, regularMarketDayLow=99,
-                    chartPreviousClose=100, regularMarketTime=clock.timestamp())
-        with patch.object(m, "now", return_value=clock), patch.object(m, "chart", return_value={"meta":meta}):
-            self.assertEqual(m.intraday_quote("ITC", clock.date())["change"], 5)
-            with self.assertRaises(ValueError):
-                m.intraday_quote("ITC", clock.date()+dt.timedelta(days=1))
-            meta["regularMarketDayHigh"] = 104
-            with self.assertRaises(ValueError):
-                m.intraday_quote("ITC", clock.date())
+    def test_scan_failure_and_recovery(self):
+        with patch.dict(server.status, running=True, rev=0), \
+                patch.object(m, "scan", side_effect=[RuntimeError("Feed unavailable"), None]):
+            self.assertFalse(server.start_scan())
+            server.perform_scan()
+            self.assertEqual(server.status, dict(running=False, error="Feed unavailable", rev=1))
+            server.perform_scan()
+            self.assertEqual(server.status, dict(running=False, error="", rev=2))
 
-    def test_focus_preserves_full_and_daily_and_discards_yesterday(self):
-        clock = dt.datetime(2026, 12, 28, 10, 15, tzinfo=m.IST)
-        quote = dict(price=100, at=clock.isoformat())
-        with tempfile.TemporaryDirectory() as temp, patch.multiple(
-                m, DATA=Path(temp), CALENDAR=Path(temp)/"holidays.json", SNAPSHOT=Path(temp)/"market.json",
-                UNIVERSE={"ITC": (), "ACC": ()}), patch.object(m, "collect") as collect:
-            m.SNAPSHOT.write_text('{"date":"2026-12-24"}')
-            collect.return_value = {"ITC":quote, "ACC":quote}
-            m.scan_intraday(clock, {"ITC"}, True)
-            self.assertEqual(collect.call_args.args[0], ["ITC", "ACC"])
-            later = clock+dt.timedelta(minutes=15)
-            collect.return_value = {"ITC":None}
-            with self.assertRaises(RuntimeError):
-                m.scan_intraday(later, {"ITC"}, False)
-            self.assertEqual(collect.call_args.args[0], ["ITC"])
-            data = m.intraday(later)
-            self.assertEqual(data["failed"], ["ITC"])
-            self.assertEqual(data["full"], clock.isoformat())
-            self.assertEqual(data["quotes"], {"ITC":quote, "ACC":quote})
-            self.assertEqual(m.intraday(clock+dt.timedelta(days=1))["quotes"], {})
-            self.assertEqual(m.snapshot(), {"date":"2026-12-24"})
+    def test_closing_dashboard_and_status(self):
+        with patch.object(server, "state", return_value=server.default_state()), \
+                patch.object(m, "snapshot", return_value={}):
+            data = server.read_api("/api/desk")
+            self.assertEqual(set(data), {"desk", "market", "status", "symbols", "companies", "today",
+                                         "expected", "real", "paper", "recorded", "simulated"})
+            self.assertEqual(set(server.read_api("/api/status")), {"running", "error", "rev", "today", "expected"})
 
     def test_incomplete_feed_keeps_snapshot(self):
         bars = [[str(i), 100, 110, 90, 100, 1] for i in range(60)]
@@ -161,10 +137,6 @@ class ScanTests(unittest.TestCase):
             self.assertIn("24122026.csv",fetch.call_args.args[0])
             with self.assertRaises(ValueError):
                 m.reit_bars("2026-12-23")
-        with patch.object(m, "chart", side_effect=ValueError) as chart:
-            with self.assertRaises(ValueError):
-                m.intraday_quote("BAGMANE", dt.date(2026,12,28))
-            self.assertEqual(chart.call_args.args[0], "BAGMANE-RR")
 
     def test_backtest_group_and_history(self):
         bars = [[str(i), 100, 110, 90, 100, 1] for i in range(300)]
@@ -190,8 +162,9 @@ class ScanTests(unittest.TestCase):
         stamps = [int(dt.datetime(2026, 1, 1, 9, 15, tzinfo=m.IST).timestamp()) + 86400*i for i in range(61)]
         data = dict(timestamp=stamps, meta=dict(symbol="ITC.NS", currency="INR"),
                     indicators={"quote": [{key: [123]*61 for key in ["open", "high", "low", "close", "volume"]}]})
-        with patch.object(m, "fetch", return_value=json.dumps({"chart": {"result": [data]}})):
+        with patch.object(m, "fetch", return_value=json.dumps({"chart": {"result": [data]}})) as fetch:
             self.assertEqual(len(m.candles("ITC", "2026-03-01")), 60)
+            self.assertIn("?interval=1d&range=2y", fetch.call_args.args[0])
 
     def test_setup_levels(self):
         bars = [[str(i), 100+i, 101+i, 99+i, 100+i, 10] for i in range(51)]
