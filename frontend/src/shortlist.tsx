@@ -3,9 +3,10 @@ import {ChevronRight,Save} from 'lucide-react'
 import {api,cash,date,num,signed,sum,tone,universes} from './lib'
 import type {Options} from './comparison'
 import {BookmarkButton,Name,type Props} from './research'
+import {CompanyNews} from './news'
 import {active,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
-type Config={strategy:string;universe:string;sectorLimit:number;correlation:number;exitRule?:Rule}
+type Config={strategy:string;universe:string;sectorLimit:number;correlation:number;exitRule?:Rule;avoidEvents?:string}
 type Plan=Levels & {symbol:string;sector:string;setup:string;price:number;score:number;volatility:number;turnover:number;
   relative:number;points:number;entry:number;limit:number;stop:number;first:number;target:number;upside:number;
   qty:number|null;cost:number|null;loss:number|null;ratio:number;
@@ -54,6 +55,7 @@ function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:numbe
       <div><small>Planned loss</small><b>{x.loss==null?'—':cash(x.loss)}</b></div>
     </div>
     <small>Exit: {policy(rule)}{rule&&` · ${active(rule,x)||'Adjust after each close'} · ${rule.extend?'7 sessions before extension':'7 sessions'}`}</small>
+    {!archive&&<CompanyNews symbol={x.symbol} compact/>}
     {archive&&<div className="sources"><b>{review?.status||'Awaiting the completed session'}</b>
       {review&&<p>{review.matches.length?'Independent paper activity':'No matching paper purchases.'}</p>}
       {review?.matches.map((v,i)=><p key={i}>{v.name} · {v.qty} shares at {cash(v.price)}
@@ -92,11 +94,11 @@ export function Shortlist(props:Props){
       .catch(e=>{if(id===request.current){show(undefined);fail(e.message)}})
       .finally(()=>{if(id===request.current)wait(false)})
     return ()=>{request.current++}
-  },[selected,status.marketRev,status.rev,status.afterOpen,status.today,desk.rev,reload])
+  },[selected,status.marketRev,status.rev,status.researchRev,status.afterOpen,status.today,desk.rev,reload])
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
     const fields=new FormData(e.currentTarget)
-    const config={strategy:fields.get('strategy'),universe:fields.get('universe'),exitRule:values(fields),
+    const config={strategy:fields.get('strategy'),universe:fields.get('universe'),exitRule:values(fields),avoidEvents:fields.get('avoidEvents'),
       sectorLimit:Number(fields.get('sectorLimit')),correlation:Number(fields.get('correlation'))}
     const id=++request.current
     wait(true);fail('');notify('')
@@ -131,6 +133,8 @@ export function Shortlist(props:Props){
           <label>Block correlation ≥<select name="correlation" defaultValue={config.correlation}>
             {[60,70,80,90,0].map(n=><option key={n} value={n}>{n?(n/100).toFixed(2):'Off'}</option>)}</select></label>
           <ExitFields params={options.exitParams} initial={config.exitRule}/>
+          <label>Exclude during hold<select name="avoidEvents" defaultValue={config.avoidEvents||''}>
+            <option value="">No exclusions</option><option value="Results">Results</option><option value="All">All scheduled events</option></select></label>
           <button className="btn primary"><Save size={16}/>{r.eligible?'Apply & save':'Save settings'}</button>
         </fieldset>
       </form>:selected?<button className="link" onClick={()=>navigate('')}>Return to latest</button>
@@ -140,6 +144,7 @@ export function Shortlist(props:Props){
         <div className="flex spread"><b>{r.plans.length} of 5 · {rule(config.strategy)?.name} · {config.universe}</b>
           <span>{r.condition} · {r.scale*100}% of sizing limits</span></div>
         <Sizing list={r}/>
+        {config.avoidEvents&&<small>Excluded: {config.avoidEvents==='All'?'all scheduled events':'results'} in the next {7+(config.exitRule?.extend||0)} sessions. Check the latest calendar before entry.</small>}
         <details><summary>Selection rules &amp; costs</summary>
           <p>{r.rule} Requires a close above the 50-day average and ₹5 crore median daily turnover.
             Scores combine setup or broad score, relative performance, volatility, liquidity and net reward/risk.

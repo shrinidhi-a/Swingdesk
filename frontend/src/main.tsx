@@ -7,7 +7,7 @@ import {alerts,api,date,loadMarket,signed,tone,type Data,type Modal,type Save,ty
 import {Breadth,PriceChart} from './charts'
 import {MarketCondition} from './conditions'
 import {Detail,PendingDetail,Scanner,StockSearch,type Props} from './research'
-import {Briefing,NewsPage,NewsProvider} from './news'
+import {Briefing,NewsAlerts,NewsPage,NewsProvider} from './news'
 import {Backtest,Book,Levels,Mode,Settings,TradeForm} from './trading'
 import {Access,SignOut} from './session'
 import {Automated} from './automated'
@@ -225,7 +225,7 @@ function App({username,signOut}:{username?:string;signOut?:()=>void}){
         {page==='Auto paper'&&<Automated data={data}/>}
         {page==='Shortlist'&&<Shortlist {...props}/>}
         {visitedTest&&<div className="test-pages" hidden={page!=='Backtest'}><Backtest key={data.status.marketRev} data={data}/></div>}
-        {page==='Alerts'&&<Feed {...props}/>}
+        {page==='Alerts'&&<><NewsAlerts data={data}/><Feed {...props}/></>}
         <footer>NSE · Yahoo Finance · Closing scan {date(market.scanned.slice(0,10),true)} at {market.scanned.slice(11,16)} IST · Research only</footer>
       </main>
     </div>

@@ -3,6 +3,7 @@ import {Download,Pause,Play,Plus,Radar,Square,Trash2} from 'lucide-react'
 import {api,cash,date,signed,tone,universes,type Data} from './lib'
 import {fields,type Options} from './comparison'
 import {Metrics} from './trading'
+import {NewsBadge} from './news'
 import {active,changeText,ExitFields,policy,values,type Levels,type Rule} from './exits'
 
 type Plan=Levels & {symbol:string;day:string;due:string;entry:number;stop:number;target:number;qty:number;budget:number;risk:number}
@@ -141,11 +142,11 @@ function Detail({a,index,busy,change,fail}:{a:Account;index:number;busy:boolean;
     <Metrics values={[['Equity',cash(a.equity)],['Cash',cash(a.cash)],['Realized P&L',cash(a.realized),a.realized],['Unrealized P&L',cash(a.unrealized),a.unrealized]]}/>
     {a.plans.length>0&&<Table title={`${a.active&&a.current?'Saved':'Suspended'} plans · ${date(a.plans[0].due,true)}`}
       columns={['Stock','Max qty','Trigger','Stop','Target','Reserved','Risk budget']}>
-      {a.plans.map(p=><tr key={p.symbol}><td>{p.symbol}</td><td>{p.qty}</td><td>{cash(p.entry)}</td>
+      {a.plans.map(p=><tr key={p.symbol}><td>{p.symbol}<NewsBadge symbol={p.symbol}/></td><td>{p.qty}</td><td>{cash(p.entry)}</td>
         <td>{cash(p.stop)}</td><td>{cash(p.target)}<small>{active(c.exitRule,p)}</small></td><td>{cash(p.budget)}</td><td>{cash(p.risk)}</td></tr>)}
     </Table>}
     {lots.length>0&&<Table title={a.stopped?'Lots at stop':'Open simulated lots'} columns={['Stock','Entry date','Qty','Entry','Stop','Target','Mark','Sessions','Open P&L']}>
-      {lots.map(l=><tr key={l.symbol}><td>{l.symbol}</td><td>{date(l.start,true)}</td><td>{l.qty}</td><td>{cash(l.entry)}</td>
+      {lots.map(l=><tr key={l.symbol}><td>{l.symbol}<NewsBadge symbol={l.symbol}/></td><td>{date(l.start,true)}</td><td>{l.qty}</td><td>{cash(l.entry)}</td>
         <td>{cash(l.stop)}</td><td>{cash(l.target)}<small>{active(c.exitRule,l)}</small></td><td>{cash(l.mark)} · {date(l.marked)}</td><td>{l.age} / {l.timeout??c.days}</td>
         <td>{cash((l.mark-l.entry)*l.qty-l.buyFee)}</td></tr>)}
     </Table>}

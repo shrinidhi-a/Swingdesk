@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
-import {ArrowRight,ArrowUpRight,Bookmark,Check,ChevronRight,ExternalLink,ListFilter,Minus,Plus,Search,TrendingUp,TrendingDown,X,Zap,Undo2} from 'lucide-react'
+import {ArrowRight,Bookmark,Check,ChevronRight,ExternalLink,ListFilter,Minus,Plus,Search,TrendingUp,TrendingDown,X,Zap,Undo2} from 'lucide-react'
+import {CompanyNews,NewsBadge,newsFilters,useNews,useNewsFilter} from './news'
 import {type Data,type Save,type Stock,type Complete,type Modal,type Company,type Bar,api,cash,date,match,num,signed,sizing,tone,universes} from './lib'
 import {PriceChart,Spark} from './charts'
 import {BroadScore} from './scoring'
@@ -51,13 +52,15 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
   const home=mode==='Overview',watch=mode==='Watchlist'
   const [filter,setFilter]=useState(''),[sector,setSector]=useState(''),[query,setQuery]=useState('')
   const [sort,setSort]=useState('Setup score')
+  const [news,showNews]=useState('')
+  const include=useNewsFilter(news),{report}=useNews()
   const [qualified,setQualified]=useState(false)
   const [size,setSize]=useState(500),[count,setCount]=useState(50)
   const all=data.market.stocks
   const pending=watch&&!qualified&&!filter?data.desk.watch.map(symbol=>data.companies[symbol])
-    .filter(s=>s&&s.size<=size&&(!sector||s.sector===sector)&&match(s,query)&&!all.some(stock=>stock.symbol===s.symbol)):[]
+    .filter(s=>s&&include(s.symbol)&&s.size<=size&&(!sector||s.sector===sector)&&match(s,query)&&!all.some(stock=>stock.symbol===s.symbol)):[]
   const rows=all.filter(s=>s.size<=size&&(!home&&!qualified || s.eligible) && (!watch || data.desk.watch.includes(s.symbol)) &&
-    (!sector||s.sector===sector)&&(!filter||s.setup===filter)&&match(s,query))
+    (!sector||s.sector===sector)&&(!filter||s.setup===filter)&&match(s,query)&&include(s.symbol))
   if(sort==='Setup score')rows.sort((a,b)=>b.score-a.score)
   if(sort==='Broad score')rows.sort((a,b)=>(b.broad?.total??-1)-(a.broad?.total??-1)||b.relative-a.relative||
     (a.symbol<b.symbol?-1:a.symbol>b.symbol?1:0))
@@ -82,8 +85,12 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
         {[...new Set(all.map(s=>s.setup))].map(s=><option key={s}>{s}</option>)}</select>
       <select aria-label="Sort" value={sort} onChange={e=>setSort(e.target.value)}>
         {['Setup score','Broad score','Lowest risk','Highest risk','Daily gain','Daily loss','Symbol'].map(s=><option key={s}>{s}</option>)}</select>
+      <select aria-label="News filter" value={news} onChange={e=>showNews(e.target.value)}><option value="">News &amp; events</option>
+        {newsFilters.map(k=><option key={k}>{k}</option>)}</select>
       <label className="toggle"><input type="checkbox" checked={qualified} onChange={e=>setQualified(e.target.checked)}/>Qualified only</label>
     </div>}
+    {!home&&<div className="note">Events cover the next 7 sessions. Select a news count for sources.
+      {!!report.calendar.problems.length&&<span className="amber"> Incomplete calendar. Exclusions require current feeds.</span>}</div>}
     {!home&&sort==='Broad score'&&<div className="note">Experimental ranking · Coverage appears below each broad score. Qualification and levels still use the setup score.</div>}
     {!!shown.length?<div className="scroll"><table className="stocks">
       <thead><tr><th>Stock</th><th>Close</th><th className="daily-change">Change</th><th className="spark">Trend · 20D</th><th className="setup">Setup</th>
@@ -92,7 +99,7 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
         <th title="0–100 · Higher means more volatile">Risk<span className="risk-label"> score</span></th>
         <th className="level">Entry</th><th className="level">Stop loss</th><th className="level">Target</th><th/></tr></thead>
       <tbody>{shown.map(s=><tr key={s.symbol} onClick={()=>open({kind:'detail',symbol:s.symbol})}>
-        <td><button className="plain"><Name s={s}/></button></td>
+        <td><button className="plain"><Name s={s}/></button>{!home&&<NewsBadge symbol={s.symbol}/>}</td>
         <td>{cash(s.price)}<small className={'compact-change '+tone(s.change)}>{signed(s.change)}</small></td>
         <td className={'daily-change '+tone(s.change)}>{signed(s.change)}</td>
         <td className="spark"><Spark vals={s.trend}/></td><td className="setup"><Tag s={s}/></td>
@@ -118,11 +125,11 @@ export function Scanner({data,open,save,go,mode}:{mode:string}&Props){
 }
 
 export function Research({symbol='',revision}:{symbol?:string;revision:number}){
-  const [result,set]=useState<{items:Record<string,string>;news:{url:string;title:string;date:string;source:string;dateOnly:boolean}[]}>()
+  const [result,set]=useState<{items:Record<string,string>}>()
   useEffect(()=>{
     let active=true
     api<NonNullable<typeof result>>('research?symbol='+encodeURIComponent(symbol))
-      .then(res=>{if(active)set(res)}).catch(()=>{if(active)set({items:{},news:[]})})
+      .then(res=>{if(active)set(res)}).catch(()=>{if(active)set({items:{}})})
     return ()=>{active=false}
   },[symbol,revision])
   return <div className="news">
@@ -130,9 +137,7 @@ export function Research({symbol='',revision}:{symbol?:string;revision:number}){
       <a className="link" target="_blank" rel="noreferrer" href={`https://www.screener.in/company/${encodeURIComponent(symbol)}/consolidated/`}>Screener.in <ExternalLink size={14}/></a></div>
       {result&&Object.keys(result.items).length?<div className="tiles">{Object.entries(result.items).map(([k,v])=>
         <div key={k}>{k}<b>{v}</b></div>)}</div>:<p>{result?'Ratios unavailable. Use the source link to check the latest filings.':'Fetching ratios…'}</p>}</>}
-    <div className="section-head"><h2>{symbol?'Company news':'Market news'}</h2><small>Last 7 days</small></div>
-    {!result?<p>Fetching headlines…</p>:result.news.length?result.news.map(n=><a key={n.url} href={n.url} rel="noreferrer" target="_blank">
-      <span>{n.title}<small>{n.source} · {n.date.slice(0,10)} {!n.dateOnly&&n.date.slice(11,16)+' IST'}</small></span><ArrowUpRight size={16}/></a>):<p>No cached headlines. Refresh News in Settings.</p>}
+    <CompanyNews symbol={symbol}/>
   </div>
 }
 

@@ -1,5 +1,5 @@
-import {createContext,useContext,useEffect,useMemo,useState,type ReactNode} from 'react'
-import {ArrowUpRight,Check,Newspaper,RefreshCw,Search} from 'lucide-react'
+import {createContext,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {ArrowUpRight,Check,Newspaper,RefreshCw,Search,X} from 'lucide-react'
 import {api,date,type Data} from './lib'
 import type {Props} from './research'
 
@@ -13,7 +13,7 @@ type Report={items:Story[];health:Record<string,Health>;shortlist:string[];updat
 const empty:Report={items:[],health:{},shortlist:[],updated:null,now:'',read:[],sources:[],disabled:[],cadence:'',
   calendar:{events:[],start:'',end:'',problems:['Calendar']}}
 const News=createContext({report:empty,read:new Set<string>(),bySymbol:new Map<string,Story[]>(),error:'',
-  mark:(_ids:string[])=>{},reload:()=>{}})
+  mark:(_ids:string[])=>{},reload:()=>{},inspect:(_symbol:string)=>{}})
 export const useNews=()=>useContext(News)
 const official=(x:Story)=>['NSE','BSE','RBI','SEBI'].includes(x.feed)
 const time=(stamp?:string|null,dayOnly=false)=>stamp?date(stamp.slice(0,10))+(dayOnly?'':` · ${stamp.slice(11,16)} IST`):'Never'
@@ -22,6 +22,9 @@ const routine=(x:Story)=>/trading window|newspaper publication|compliance certif
 const top=(x:Story)=>!routine(x)&&!['NSE','BSE','Companies'].includes(x.feed)
 
 export function NewsProvider({data,children}:{data:Data;children:ReactNode}){
+  const [symbol,inspect]=useState('')
+  const dialog=useRef<HTMLDialogElement>(null)
+  useEffect(()=>{if(symbol)dialog.current?.showModal()},[symbol])
   const [report,set]=useState(empty),[error,fail]=useState(''),[revision,retry]=useState(0)
   const reload=()=>retry(n=>n+1)
   useEffect(()=>{
@@ -46,7 +49,75 @@ export function NewsProvider({data,children}:{data:Data;children:ReactNode}){
     try{for(let i=0;i<pending.length;i+=1000)await api('news',{read:pending.slice(i,i+1000)})}
     catch{fail('Could not save read status.');reload()}
   }
-  return <News.Provider value={{report,read,bySymbol,error,mark,reload}}>{children}</News.Provider>
+  return <News.Provider value={{report,read,bySymbol,error,mark,reload,inspect}}>{children}
+    {symbol&&<dialog ref={dialog} onClose={()=>inspect('')} aria-label="Company news">
+      <div className="dialog-head"><h2>{symbol} · News</h2>
+        <button className="icon" aria-label="Close news" onClick={()=>dialog.current?.close()}><X size={18}/></button></div>
+      <div className="dialog-body"><CompanyNews symbol={symbol}/></div></dialog>}
+  </News.Provider>
+}
+
+function risks(calendar:Calendar,symbol:string){
+  return calendar.events.filter(x=>x.symbol===symbol&&x.day>=calendar.start&&x.day<=calendar.end)
+}
+
+export function NewsBadge({symbol}:{symbol:string}){
+  const {report,bySymbol,read,inspect}=useNews()
+  const items=bySymbol.get(symbol)||[],unread=items.filter(x=>!read.has(x.id)).length
+  const risk=risks(report.calendar,symbol)[0]
+  if(!risk&&!items.length)return null
+  return <button className={'story-badge '+(risk?'amber':unread?'purple':'muted')}
+    title={`${items.length} headlines · ${unread} unread${risk?' · '+risk.kind+' '+risk.day:''}`}
+    aria-label={`News for ${symbol}`} onClick={e=>{e.stopPropagation();inspect(symbol)}}>
+    <Newspaper size={12}/> {unread?`${unread} new`:items.length}{risk&&` · ${risk.kind} ${date(risk.day)}`}</button>
+}
+
+export function CompanyNews({symbol,compact=false}:{symbol:string;compact?:boolean}){
+  const {report,bySymbol,error,inspect}=useNews()
+  const c=report.calendar,items=bySymbol.get(symbol)||[]
+  const events=c.events.filter(x=>x.symbol===symbol)
+  return <div className="company-news">
+    <div className="flex spread"><b>Company news · 7 days</b>
+      {compact&&<button className="link" onClick={()=>inspect(symbol)}>View all ({items.length})</button>}</div>
+    {(error||!!c.problems.length)&&<small className="amber">{error||'Calendar incomplete or stale. Verify event dates.'}</small>}
+    {events.map(x=><a className="event-line" key={x.day+x.title} href={x.url} rel="noreferrer" target="_blank">
+      {x.kind} · {date(x.day,true)}{x.day>=c.start&&x.day<=c.end?' · Next 7 sessions':''} <ArrowUpRight size={13}/></a>)}
+    {items.length?<Stories items={compact?items.slice(0,2):items}/>:<small>No matching cached news. Coverage may be incomplete.</small>}
+  </div>
+}
+
+export function NewsAlerts({data}:Pick<Props,'data'>){
+  const {report,read}=useNews()
+  const tracked=new Set([...data.desk.watch,...data.real.map(l=>l.symbol),...data.paper.map(l=>l.symbol),...report.shortlist])
+  const items=report.items.filter(x=>!read.has(x.id)&&official(x)&&!routine(x)&&x.symbols.some(s=>tracked.has(s)))
+  const events=report.calendar.events.filter(x=>tracked.has(x.symbol)&&x.day>=report.calendar.start&&x.day<=report.calendar.end)
+  return <section className="card bulletin"><h2>Upcoming events &amp; unread disclosures</h2>
+    <small>Holdings, watchlist and latest shortlist · Next 7 sessions and recent official notices</small>
+    {!!report.calendar.problems.length&&<small className="amber">Calendar coverage incomplete.</small>}
+    {events.map(x=><a className="event-line" key={x.symbol+x.day+x.title} href={x.url} rel="noreferrer" target="_blank">
+      {x.symbol} · {x.kind} · {date(x.day,true)} <ArrowUpRight size={13}/></a>)}
+    <Stories items={items.slice(0,15)}/>
+    {!events.length&&!items.length&&<p>No matching alerts in available coverage.</p>}
+  </section>
+}
+
+export const newsFilters=['Any news','Unread news','Official only','Last 24 hours','Last 3 days','Upcoming results','Exclude results','Exclude events']
+export function useNewsFilter(value:string){
+  const {report,read,bySymbol}=useNews()
+  return (s:string)=>{
+    const rows=bySymbol.get(s)||[],c=report.calendar,events=risks(c,s)
+    const results=events.some(x=>x.kind==='Results')
+    switch(value){
+      case 'Any news':return !!rows.length
+      case 'Unread news':return rows.some(x=>!read.has(x.id))
+      case 'Official only':return rows.some(official)
+      case 'Last 24 hours':case 'Last 3 days':return rows.some(x=>Date.parse(report.now)-Date.parse(x.published)<=(value==='Last 24 hours'?1:3)*86400000)
+      case 'Upcoming results':return results
+      case 'Exclude results':return !!report.now&&!c.problems.includes('NSE meetings')&&!results
+      case 'Exclude events':return !c.problems.length&&!events.length
+      default:return true
+    }
+  }
 }
 
 function Stories({items}:{items:Story[]}){

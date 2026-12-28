@@ -8,7 +8,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from . import conditions, exits, forward, market as m, portfolio as p, scoring
+from . import conditions, exits, forward, market as m, news, portfolio as p, scoring
 
 
 VERSION = "shortlist-1.0"
@@ -20,14 +20,20 @@ MIN_TURNOVER = 5  # crore rupees
 
 
 def settings(raw):
-    if (not isinstance(raw, dict) or raw.keys()-{"exitRule"} != DEFAULT.keys()
+    if (not isinstance(raw, dict) or raw.keys()-{"exitRule", "avoidEvents"} != DEFAULT.keys()
+            or raw.get("avoidEvents", "") not in ("", "Results", "All")
             or not isinstance(raw["strategy"], str) or raw["strategy"] not in p.RULES
             or not isinstance(raw["universe"], str) or raw["universe"] not in m.GROUPS
             or type(raw["sectorLimit"]) is not int or not 1 <= raw["sectorLimit"] <= 5
             or type(raw["correlation"]) is not int or raw["correlation"] not in (0, 60, 70, 80, 90)):
         raise ValueError("Choose a valid strategy, universe and exposure limits.")
     rule = exits.settings(raw.get("exitRule", {}))
-    return raw if rule else {k: raw[k] for k in DEFAULT}
+    config = {k: raw[k] for k in DEFAULT}
+    if rule:
+        config["exitRule"] = rule
+    if raw.get("avoidEvents"):
+        config["avoidEvents"] = raw["avoidEvents"]
+    return config
 
 
 def levels(signal):
@@ -148,7 +154,7 @@ def rank(view, config):
     return sorted(choices, key=lambda x: (-x["points"], x["symbol"]))
 
 
-def select(view, config, desk, lots, cash, scale):
+def select(view, config, desk, lots, cash, scale, excluded=()):
     held = {lot["symbol"] for lot in lots}
     sectors = Counter(m.UNIVERSE[s][1] for s in held if s in m.UNIVERSE)
     cap = config["correlation"]
@@ -161,6 +167,9 @@ def select(view, config, desk, lots, cash, scale):
     allocation = round(desk["capital"]*desk["allocation"]*scale/100, 2)
     for plan in rank(view, config):
         s, sector = plan["symbol"], plan["sector"]
+        if s in excluded:
+            rejected["scheduled events"] += 1
+            continue
         if s in held or sectors[sector] >= config["sectorLimit"]:
             rejected["already held or sector limit"] += 1
             continue
@@ -230,7 +239,16 @@ def build(view, config, desk, lots, clock):
         reason = "No available cash in the actual book."
     else:
         try:
-            plans, reason = select(view, config, desk, lots, cash, scale)
+            excluded = set()
+            avoid = config.get("avoidEvents")
+            if avoid:
+                window = DAYS+config.get("exitRule", {}).get("extend", 0)
+                calendar = news.upcoming(clock, due, window)
+                if any(avoid == "All" or k == "NSE meetings" for k in calendar["problems"]):
+                    raise ValueError("Event calendar unavailable or stale. Refresh News before screening.")
+                excluded = {x["symbol"] for x in calendar["events"] if due <= x["day"] <= calendar["end"]
+                            and (avoid == "All" or x["kind"] == avoid)}
+            plans, reason = select(view, config, desk, lots, cash, scale, excluded)
         except ValueError as exc:
             reason = str(exc)
     result = dict(eligible=True, day=day, due=due, condition=label, scale=scale, config=config,

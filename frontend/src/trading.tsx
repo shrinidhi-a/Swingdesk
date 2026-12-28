@@ -3,7 +3,7 @@ import {ArrowRight,ChartNoAxesCombined,FlaskConical,Pencil,Play,Plus,Trash2} fro
 import {api,cash,date,num,replay,signed,sum,tone,universes,type Data,type Fill,type Modal} from './lib'
 import {type Props} from './research'
 import {Comparison} from './comparison'
-import {NewsSettings} from './news'
+import {NewsSettings,NewsBadge} from './news'
 
 export function Mode({paper,setPaper}:{paper:boolean;setPaper:(value:boolean)=>void}){
   return <div className="mode"><button className={!paper?'on':''} onClick={()=>setPaper(false)}>Actual</button>
@@ -172,14 +172,14 @@ export function Book({data,open,paper,go,journal}:Props&{journal:boolean}){
         {paper?'Log a simulated fill to practise.':'Log your broker fills manually to track results here.'}
         <button className="btn" onClick={()=>open({kind:'Log trade'})}><Plus size={16}/>Log trade</button></div>:
       <div className="scroll">{journal?<table><thead><tr>{['Date','Stock','Side','Shares','Price','Charges','Net P&L','Notes',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{fills.map(f=><tr key={f.id}><td>{date(f.day,true)}</td><td><b>{f.symbol}</b></td><td>{f.side}</td><td>{f.qty}</td>
+        <tbody>{fills.map(f=><tr key={f.id}><td>{date(f.day,true)}</td><td><b>{f.symbol}</b><NewsBadge symbol={f.symbol}/></td><td>{f.side}</td><td>{f.qty}</td>
           <td>{cash(f.price)}</td><td>{cash(f.fees)}</td><td className={tone(f.pnl||0)}>{f.pnl===null?'—':cash(f.pnl)}</td>
           <td className="wrap">{f.note||'—'}</td><td><button className="icon" title="Remove fill" onClick={()=>open({kind:'Remove fill',lot:f})}><Trash2 size={16}/></button></td></tr>)}</tbody></table>:
         <table><thead><tr>{['Stock','Bought','Shares','Entry','Close','Open P&L','Stop','Target',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
           <tbody>{lots.map(l=>{
             const mark=price(l)
             const pnl=mark?(mark-l.price-l.fees/l.qty)*l.remaining:undefined
-            return <tr key={l.id}><td><b>{l.symbol}</b></td><td>{date(l.day,true)}</td><td>{l.remaining}</td><td>{cash(l.price)}</td><td>{mark?cash(mark):'—'}</td>
+            return <tr key={l.id}><td><b>{l.symbol}</b><NewsBadge symbol={l.symbol}/></td><td>{date(l.day,true)}</td><td>{l.remaining}</td><td>{cash(l.price)}</td><td>{mark?cash(mark):'—'}</td>
               <td className={tone(pnl||0)}>{pnl===undefined?'—':cash(pnl)}</td><td>{l.stop?cash(l.stop):'—'}</td><td>{l.target?cash(l.target):'—'}</td>
               <td><div className="flex"><button className="icon" title="Adjust alerts" onClick={()=>open({kind:'Edit levels',lot:l})}><Pencil size={16}/></button>
                 <button className="link" onClick={()=>open({kind:'Log trade',symbol:l.symbol,side:'Sell'})}>Log sale</button></div></td></tr>

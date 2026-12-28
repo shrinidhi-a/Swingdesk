@@ -82,6 +82,18 @@ class ShortlistTests(unittest.TestCase):
         self.assertIn("insufficient", self.build(capital=100)["reason"])
         self.assertIsNone(self.build(capital=0)["plans"][0]["qty"])
 
+    def test_calendar_exclusion_is_opt_in_and_requires_current_coverage(self):
+        original = self.build()
+        self.assertEqual(self.post(config=dict(self.config, avoidEvents=""))["result"], original)
+        self.config.update(avoidEvents="Results")
+        self.assertFalse(self.build()["plans"])
+        events = [dict(symbol="A", day=self.due, kind="Results"), dict(symbol="B", day=self.due, kind="Ex-date")]
+        with patch.object(sl.news, "upcoming", return_value=dict(events=events, end=self.due, problems=[])):
+            self.assertEqual(self.build()["plans"][0]["symbol"], "B")
+            self.config.update(avoidEvents="All")
+            self.assertEqual(self.build()["plans"][0]["symbol"], "C")
+        self.assertEqual(sl.read()["lists"][0]["id"], original["id"])
+
     def test_existing_holdings_and_paper_isolation(self):
         fill = dict(paper=False, side="Buy", symbol="A", qty=10, day=self.day, price=100, fees=10)
         desk = dict(self.desk, fills=[fill, dict(fill, paper=True, symbol="C")])
