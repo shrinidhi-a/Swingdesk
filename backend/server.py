@@ -582,6 +582,11 @@ class Handler(SimpleHTTPRequestHandler):
     def valid_host(self):
         return self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
 
+    def translate_path(self, path):
+        if urlsplit(path).path in ("/guide", "/guide/"):
+            path = "/index.html"
+        return super().translate_path(path)
+
     def reply(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False, allow_nan=False).encode()
         self.send_response(code)

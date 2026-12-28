@@ -71,6 +71,16 @@ class AccessTests(IsolatedData):
             self.assertEqual(self.post(name, {}).status_code, 401)
         self.assertEqual(self.client.get("/data/desk.json", base_url=self.site).status_code, 404)
 
+    def test_standalone_guide_is_public_html(self):
+        (self.root/"index.html").write_text("<div id=root></div>")
+        with patch.object(market, "DIST", self.root):
+            for path in ("/guide", "/guide/"):
+                response = self.client.get(path, base_url=self.site)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, "text/html")
+                self.assertIn(b"id=root", response.data)
+                response.close()
+
     def test_session_and_logout(self):
         response = self.post("login", self.user)
         self.assertEqual(response.status_code, 200)

@@ -500,7 +500,7 @@ const topics: Topic[] = [
 
 const groups = Array.from(new Set(topics.map(t=>t.group)))
 
-export function Guide(){
+function Guide(){
   const [active,setActive]=useState(topics[0].id)
   function jump(id:string){
     setActive(id)
@@ -519,7 +519,7 @@ export function Guide(){
       <div className="guide-intro card">
         <div className="guide-intro-icon"><BookOpenText size={25}/></div>
         <div>
-          <h2>Swingdesk user guide</h2>
+          <h1>Swingdesk user guide</h1>
           <p>This guide covers every workspace page, the planning and scoring rules, news and events, automated paper portfolios, backtests and account safety. Start with <b>Quick start</b> for the daily routine, or jump directly to a topic.</p>
           <div className="guide-pills"><span>Daily NSE closes</span><span>Research only</span><span>No broker orders</span><span>Paper simulation</span></div>
         </div>
@@ -538,5 +538,18 @@ export function Guide(){
         <div className="guide-prose">{topic.content}</div>
       </section>)}
     </div>
+  </div>
+}
+
+export function GuidePage(){
+  return <div className="doc-page">
+    <div className="doc-top">
+      <a className="doc-brand" href="/"><img src="/mark.svg" width="30" height="30" alt=""/><b>Swingdesk</b><span>User guide</span></a>
+      <a className="btn" href="/">Open app</a>
+    </div>
+    <main className="doc-main">
+      <Guide/>
+      <footer>Research only · No broker orders · Daily NSE closing data</footer>
+    </main>
   </div>
 }

@@ -190,10 +190,10 @@ class Application:
         if req.method not in ("GET", "HEAD", "POST"):
             return error("Unsupported method.", 405)
         if req.method in ("GET", "HEAD") and not path.startswith("/api/"):
-            if path not in ("/", "/mark.svg") and not path.startswith(("/assets/", "/logos/")):
+            if path not in ("/", "/guide", "/guide/", "/mark.svg") and not path.startswith(("/assets/", "/logos/")):
                 return error("Not found.", 404)
-            return send_from_directory(market.DIST, path.lstrip("/") or "index.html",
-                                       req.environ, conditional=False)
+            filename = "index.html" if path in ("/", "/guide", "/guide/") else path.lstrip("/")
+            return send_from_directory(market.DIST, filename, req.environ, conditional=False)
         token = req.cookies.get(COOKIE)
         if req.method == "POST":
             if req.headers.get("Origin") != self.origin or req.mimetype != "application/json":

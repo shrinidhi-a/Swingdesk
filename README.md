@@ -2,7 +2,7 @@
 
 Swingdesk is a dashboard for researching NSE swing trades. It ranks Nifty 500 stocks using completed daily bars and the Nifty 50 benchmark. You can check company news and upcoming events, backtest a strategy and track broker fills, manual paper trades and automated simulations in separate books. Broker fills are entered manually. The Mac app is single-user; the hosted server supports separate private accounts and a disposable public demo.
 
-[Try the live demo](https://swingdesk.shrinidhi.co.in/) · [Get started](#from-a-fresh-clone) · [Mobile view](#mobile-view) · [Market news and events](#market-news-and-events) · [Daily workflow](#daily-workflow) · [Server setup](docs/DEPLOYMENT.md)
+[Try the live demo](https://swingdesk.shrinidhi.co.in/) · [User guide](https://swingdesk.shrinidhi.co.in/guide) · [Get started](#from-a-fresh-clone) · [Mobile view](#mobile-view) · [Market news and events](#market-news-and-events) · [Daily workflow](#daily-workflow) · [Server setup](docs/DEPLOYMENT.md)
 
 ## Try the live demo
 
@@ -12,7 +12,7 @@ Open [swingdesk.shrinidhi.co.in](https://swingdesk.shrinidhi.co.in/) and select 
 - Demo trades are fictional examples, not recommendations. Changes disappear when you sign out or after one hour. Each visitor gets a separate workspace, so nothing you do affects another visitor or a private account. Demo data is not included in backups.
 - Use **Sign out** to leave the demo. The sign-in form is for private accounts only.
 
-Inside the app, select the **book icon in the header** to open the complete user guide. It covers every page, account and demo behavior, shortlist and automated rules, exit policies, scores, news scoring, backtesting, backups and troubleshooting.
+Select the **book icon in the header** to open the complete user guide in a new tab without the dashboard around it, or open [swingdesk.shrinidhi.co.in/guide](https://swingdesk.shrinidhi.co.in/guide) directly. It covers every page, account and demo behavior, shortlist and automated rules, exit policies, scores, news scoring, backtesting, backups and troubleshooting.
 
 ## Screenshots
 
