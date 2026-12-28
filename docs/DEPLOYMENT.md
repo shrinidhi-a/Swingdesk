@@ -11,12 +11,12 @@ The server edition is for **one owner on one server**. It runs Caddy in front of
 
 ## First deployment
 
-If you cloned the repository on your server, run `./deploy.sh` from the repository root. To deploy from an archive instead, copy `swingdesk-deploy.tar.gz` to your server. From the directory containing it, run:
+If you cloned the repository on your server, run `./scripts/deploy.sh` from the repository root. To deploy from an archive instead, copy `swingdesk-deploy.tar.gz` to your server. From the directory containing it, run:
 
 ```bash
 tar -xzf swingdesk-deploy.tar.gz
 cd swingdesk
-./deploy.sh
+./scripts/deploy.sh
 ```
 
 Enter the hostname without `https://`, a port or path. Choose your owner username and a unique password of 14–256 characters. Use the interactive terminal prompts. The script writes the hostname to `.env`; it never puts a password in `.env` or on a command line. Passwords are hashed with Argon2id. There is no default account or web registration. Do not set a conflicting `SWING_DOMAIN` in your shell.
@@ -51,7 +51,7 @@ Expect exactly 44 bytes. Do not share this file or overwrite a prior installatio
 The deployment archive contains no personal records. To transfer your settings, watchlist, paper and real fills, stop editing the local journal. Run this **from the Mac's Trading folder** before entering anything on the new server:
 
 ```bash
-ssh admin@your-server 'cd /path/to/swingdesk && docker compose stop app && docker compose run --rm --no-deps -T app python manage.py import-journal && docker compose up -d --wait' < .data/desk.json
+ssh admin@your-server 'cd /path/to/swingdesk && docker compose stop app && docker compose run --rm --no-deps -T app python -m backend.manage import-journal && docker compose up -d --wait' < .data/desk.json
 ```
 
 The import rejects an existing journal and makes an encrypted backup. If an import fails, review the message and restart with `docker compose up -d --wait`. Market prices and holidays are downloaded separately. The two installations do not synchronize.
@@ -63,9 +63,9 @@ Docker volumes `data`, `backups`, `caddy_data` and `caddy_config` persist across
 An in-process task checks every five minutes for a backup due at **8 PM IST daily**. It catches up after downtime once data exists, verifies each encrypted archive, and retains the 30 latest daily archives. Manual and pre-restore copies are kept separately; monitor disk usage. Archives include the journal, market cache and trading holidays when available. Account credentials, recovery keys and certificates are excluded. Backup failures appear in logs and in the signed-in dashboard. Run these from the server deployment directory:
 
 ```bash
-docker compose exec -T app python manage.py backup
-docker compose exec -T app python manage.py list
-docker compose exec -T app python manage.py verify ARCHIVE.sdb
+docker compose exec -T app python -m backend.manage backup
+docker compose exec -T app python -m backend.manage list
+docker compose exec -T app python -m backend.manage verify ARCHIVE.sdb
 ```
 
 Replace `ARCHIVE.sdb` with an exact name from `list`. Both volumes reside on the **same host**. For protection against server loss, copy archives off the server. For example, run this on your trusted workstation or backup host, using your own scheduler for recurring copies:
@@ -79,14 +79,14 @@ To restore an archive on the same server, stop the writer first. A restore verif
 
 ```bash
 docker compose stop app
-docker compose run --rm --no-deps -T app python manage.py restore ARCHIVE.sdb
+docker compose run --rm --no-deps -T app python -m backend.manage restore ARCHIVE.sdb
 docker compose up -d --wait
 ```
 
 For a replacement host, deploy a fresh installation and save its new key separately. Extract your off-site backup bundle on the workstation. Send the original 44-byte key followed by the chosen archive over SSH, replacing the placeholders:
 
 ```bash
-cat swingdesk-recovery.key ARCHIVE.sdb | ssh admin@your-server 'cd /path/to/swingdesk && docker compose stop app && docker compose run --rm --no-deps -T app python manage.py restore - --with-key && docker compose up -d --wait'
+cat swingdesk-recovery.key ARCHIVE.sdb | ssh admin@your-server 'cd /path/to/swingdesk && docker compose stop app && docker compose run --rm --no-deps -T app python -m backend.manage restore - --with-key && docker compose up -d --wait'
 ```
 
 This retains the replacement installation’s credentials and backup key. Check the portfolio, then create and verify a new manual backup. A failed verification leaves existing data intact. If the service is stopped, restart with `docker compose up -d --wait`.
@@ -97,10 +97,17 @@ This retains the replacement installation’s credentials and backup key. Check 
 
 ```bash
 docker compose stop app
-docker compose run --rm --no-deps app python manage.py reset
+docker compose run --rm --no-deps app python -m backend.manage reset
 docker compose up -d --wait
 ```
 
-**Upgrade:** create and export a verified backup, extract the new release over the source directory preserving your `.env`, then rerun `./deploy.sh`. If only the Caddyfile changed, also run `docker compose restart proxy`. Review `docker compose logs --tail=100 app proxy`. Keep the previous release to roll back. Never run two application instances against the same volume.
+**Upgrade:** create and export a verified backup, extract the new release over the source directory preserving your `.env`, then rerun `./scripts/deploy.sh`. If only `deployment/Caddyfile` changed, also run `docker compose restart proxy`. Review `docker compose logs --tail=100 app proxy`. Keep the previous release to roll back. Never run two application instances against the same volume.
 
-**Development checks:** `npm ci`, `npm run build`, then, in a Python 3.13 virtual environment, `python -m pip install --require-hashes -r requirements.txt` and `python -m unittest test_swingdesk deployment_tests`. The Mac launcher is independent of these production Python packages.
+**Development checks:** from the repository root, run the following with a Python 3.13 virtual environment active. The Mac launcher is independent of these production Python packages.
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m pip install --require-hashes -r backend/requirements.txt
+python -m unittest discover -s tests
+```

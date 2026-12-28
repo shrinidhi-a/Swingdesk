@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import market as m
-import server
+from backend import market as m
+from backend import server
 
 
 class JournalTests(unittest.TestCase):

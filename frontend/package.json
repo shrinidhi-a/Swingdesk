@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "start": "python3 server.py",
-    "test": "python3 -m unittest discover"
+    "start": "cd .. && python3 -m backend.server",
+    "test": "cd .. && python3 -m unittest discover -s tests -p test_swingdesk.py"
   },
   "dependencies": {
     "lucide-react": "^0.577.0",

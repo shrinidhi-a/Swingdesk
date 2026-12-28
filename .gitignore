@@ -11,7 +11,8 @@ damaged-*.bin
 *.db
 *.db-*
 *.csv
-!/nifty50.csv
+/data/*
+!/data/nifty50.csv
 *.xlsx
 *.xls
 *.bak

@@ -15,9 +15,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import send_from_directory
 from werkzeug.wrappers import Request, Response
 
-import manage
-import market
-import server
+from . import manage, market, server
 
 COOKIE = "__Host-swingdesk"
 SESSION_SECONDS = 12 * 3600
@@ -100,7 +98,7 @@ class Application:
         if req.method in ("GET", "HEAD") and not path.startswith("/api/"):
             if path not in ("/", "/mark.svg") and not path.startswith(("/assets/", "/logos/")):
                 return error("Not found.", 404)
-            return send_from_directory(market.ROOT / "dist", path.lstrip("/") or "index.html",
+            return send_from_directory(market.DIST, path.lstrip("/") or "index.html",
                                        req.environ, conditional=False)
         if req.method == "POST":
             if req.headers.get("Origin") != self.origin or req.mimetype != "application/json":
@@ -155,7 +153,7 @@ class Application:
 def main():
     os.umask(0o077)
     if not manage.ACCOUNT.exists() or not manage.KEY.exists():
-        raise SystemExit("Missing account or backup key. Initialize with python manage.py init before first use.")
+        raise SystemExit("Missing account or backup key. Initialize with python -m backend.manage init before first use.")
     Fernet(manage.KEY.read_bytes())
     app = Application(os.environ.get("SWING_DOMAIN", ""), json.loads(manage.ACCOUNT.read_bytes()))
     for job in (server.scheduler, manage.backup_loop):

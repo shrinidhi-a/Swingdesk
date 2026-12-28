@@ -15,8 +15,8 @@ from pathlib import Path
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
 
-import market as m
-import server
+from . import market as m
+from . import server
 
 ACCOUNT = m.DATA / "account.json"
 KEY = m.DATA / "backup.key"

@@ -16,10 +16,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "frontend" / "dist"
 DATA = Path(os.environ.get("SWING_DATA_DIR", ROOT / ".data")).resolve()
 DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-with (ROOT / "nifty50.csv").open() as file:
+with (ROOT / "data" / "nifty50.csv").open() as file:
     UNIVERSE = {r["Symbol"]: (r["Company Name"], r["Industry"]) for r in csv.DictReader(file)}
 INDICES = {"NIFTY 50": "^NSEI", "NIFTY BANK": "^NSEBANK", "NIFTY IT": "^CNXIT", "INDIA VIX": "^INDIAVIX"}
 SNAPSHOT = DATA / "market.json"

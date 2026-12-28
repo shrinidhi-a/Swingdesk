@@ -11,7 +11,7 @@ import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-import market as m
+from . import market as m
 
 PORT = int(os.environ.get("SWING_PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
@@ -201,7 +201,7 @@ def write_api(path, p):
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args):
-        super().__init__(*args, directory=str(m.ROOT / "dist"))
+        super().__init__(*args, directory=str(m.DIST))
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")

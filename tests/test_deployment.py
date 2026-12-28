@@ -1,4 +1,4 @@
-"""Run with the pinned production dependencies: python -m unittest deployment_tests."""
+"""Run with the pinned production dependencies: python -m unittest discover -s tests."""
 import datetime as dt
 import json
 import tempfile
@@ -10,10 +10,7 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet, InvalidToken
 from werkzeug.test import Client
 
-import manage
-import market
-import production
-import server
+from backend import manage, market, production, server
 
 
 class IsolatedData(unittest.TestCase):

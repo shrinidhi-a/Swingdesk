@@ -1,0 +1,41 @@
+"""Build the deployable source archive from an explicit list of public files."""
+import hashlib
+import tarfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "release" / "swingdesk-deploy.tar.gz"
+SOURCES = [
+    ".dockerignore", ".env.example", ".gitignore", "compose.yaml", "Dockerfile", "README.md",
+    "deployment/Caddyfile", "docs/DEPLOYMENT.md", "scripts/deploy.sh", "data/nifty50.csv",
+    "backend/__init__.py", "backend/requirements.in", "backend/requirements.txt",
+    "backend/server.py", "backend/market.py", "backend/production.py", "backend/manage.py",
+    "tests/test_swingdesk.py", "tests/test_deployment.py",
+    "frontend/package.json", "frontend/package-lock.json", "frontend/tsconfig.json",
+    "frontend/index.html", "frontend/public/mark.svg", "frontend/src/charts.tsx",
+    "frontend/src/lib.ts", "frontend/src/main.tsx", "frontend/src/research.tsx",
+    "frontend/src/trading.tsx", "frontend/src/session.tsx", "frontend/src/style.css",
+]
+
+
+def build():
+    OUTPUT.parent.mkdir(exist_ok=True)
+    logos = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "frontend/public/logos").iterdir())
+             if p.suffix in (".webp", ".png")]
+    with tarfile.open(OUTPUT, "w:gz") as bundle:
+        for filename in SOURCES + logos:
+            path = ROOT / filename
+            if not path.is_file() or path.is_symlink():
+                raise ValueError(filename)
+            info = tarfile.TarInfo("swingdesk/" + filename)
+            info.mode = 0o755 if filename == "scripts/deploy.sh" else 0o644
+            info.size = path.stat().st_size
+            with path.open("rb") as source:
+                bundle.addfile(info, source)
+    digest = hashlib.sha256(OUTPUT.read_bytes()).hexdigest()
+    OUTPUT.with_name(OUTPUT.name + ".sha256").write_text(f"{digest}  {OUTPUT.name}\n")
+    print(OUTPUT, OUTPUT.stat().st_size, "bytes")
+
+
+if __name__ == "__main__":
+    build()
