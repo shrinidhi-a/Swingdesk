@@ -290,8 +290,7 @@ form label input,form label select,textarea{font-weight:440;width:100%}
 .test p+p{margin-top:-10px}
 .shortlist,.pick{display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
 .shortlist .flex,.pick>.flex,.pick>.flex>div{flex-wrap:wrap}
-.shortlist .flex>div{min-width:0}
-.shortlist .flex select{max-width:min(360px,calc(100% - 28px));text-overflow:ellipsis}
+.shortlist div p+p{margin-top:4px}
 .shortlist summary,.pick summary{color:var(--purple);font-weight:570;font-size:13px;cursor:pointer}
 .shortlist details p,.pick details p{margin:7px 0}
 .shortlist fieldset select{min-width:0;text-overflow:ellipsis}

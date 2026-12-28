@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {ChevronRight,History,Save} from 'lucide-react'
+import {ChevronRight,Save} from 'lucide-react'
 import {api,cash,date,num,signed,sum,tone,universes} from './lib'
 import type {Options} from './comparison'
 import {BookmarkButton,Name,type Props} from './research'
@@ -13,7 +13,19 @@ type Review={status:string;matches:{name:string;price:number;qty:number;pnl:numb
 type List={id:string;eligible:true;config:Config;day:string;due:string;condition:string;version:string;scale:number;rule:string;
   cash:number|null;limits:{risk:number;allocation:number;capital:number};plans:Plan[];reason:string}
 type Report={rev:number;config:Config;result:List|{eligible:false;reason:string};frozen:List|null;
-  history:{day:string;id:string;strategy:string;saved:string;count:number}[];review:Record<string,Review>}
+  history:{day:string;id:string;saved:string}[];review:Record<string,Review>}
+
+function Sizing({list}:{list:List}){
+  const {cash:available,limits,plans,scale}=list
+  if(available==null)return <p className="amber">No capital set for this list. Set capital in Sizing settings to calculate quantities and planned losses.</p>
+  const planned=sum(plans,x=>x.cost||0)
+  const loss=sum(plans,x=>x.loss||0)
+  return <div>
+    <p>Actual book · {cash(available)} available · <b>{cash(planned)} planned</b> · {cash(available-planned)} unallocated</p>
+    {plans.length>0&&<p>Risk limit per trade: <b>{cash(limits.capital*limits.risk*scale/100)}</b> ({cash(limits.capital)} × {limits.risk}% × {scale*100}%).
+      {' '}Combined planned loss: {cash(loss)}.</p>}
+  </div>
+}
 
 function Candidate({plan:x,rank,list,review,props,archive}:{plan:Plan;rank:number;list:List;review?:Review;props:Props;archive:boolean}){
   const {data,open,save}=props,s=data.companies[x.symbol],h=x.history
@@ -98,17 +110,12 @@ export function Shortlist(props:Props){
   const {history,frozen}=report,r=frozen||report.result,config=r.eligible?r.config:report.config
   const rule=(id:string)=>options.strategies.find(s=>s.id===id)
   const saved=r.eligible?history.find(h=>h.id===r.id):undefined
+  const completed=history.filter(h=>h.day<props.data.market.date)
+  const previous=completed[completed.findIndex(h=>h.id===selected)+1]
   return <>
     {warning}
     <section className="card test shortlist">
-      <div className="flex spread">
-        <h2>{selected?'Saved shortlist':frozen?'Today’s saved shortlist':'Next session'} {r.eligible&&<>· {date(r.due,true)}</>}</h2>
-        <div className="flex"><History size={16} className="muted"/>
-          <select aria-label="Shortlist history" disabled={busy} value={selected} onChange={e=>navigate(e.target.value)}>
-            <option value="">Latest · {history.length} saved</option>
-            {history.map((h,i)=><option key={h.id} value={h.id}>#{history.length-i} · {date(h.day,true)} · {rule(h.strategy)?.name} ({h.count})</option>)}
-          </select></div>
-      </div>
+      <h2>{selected?'Saved shortlist':frozen?'Today’s saved shortlist':'Next session'} {r.eligible&&<>· {date(r.due,true)}</>}</h2>
       {!selected&&!frozen?<form key={report.rev} onSubmit={submit} onChange={()=>notify('')}>
         <fieldset disabled={busy}>
           <label>Strategy<select name="strategy" defaultValue={config.strategy}>
@@ -127,14 +134,14 @@ export function Shortlist(props:Props){
       {r.eligible&&<>
         <div className="flex spread"><b>{r.plans.length} of 5 · {rule(config.strategy)?.name} · {config.universe}</b>
           <span>{r.condition} · {r.scale*100}% of sizing limits</span></div>
-        {r.cash==null?<p className="amber">{selected?'No capital was set at the time.':'Set capital in Sizing settings to calculate quantities and planned losses.'}</p>
-          :<p>Actual book · {cash(r.cash)} available · {cash(sum(r.plans,x=>x.cost||0))} planned · {cash(sum(r.plans,x=>x.loss||0))} combined planned loss</p>}
+        <Sizing list={r}/>
         <details><summary>Selection rules &amp; costs</summary>
           <p>{r.rule} Requires a close above the 50-day average and ₹5 crore median daily turnover.
             Scores combine setup or broad score, relative performance, volatility, liquidity and net reward/risk.
             Max {config.sectorLimit} per sector · {config.correlation?`Exclude 20-session return correlations ≥ ${config.correlation/100}`:'Correlation filter off'}.
-            Limits include actual holdings and higher-ranked plans.</p>
+            Limits include actual holdings and higher-ranked plans. A lower sector limit reduces exposure to stocks that may move together.</p>
           <p>Risk {r.limits.risk}% · Allocation {r.limits.allocation}% per stock before market scaling.
+            Allocation is a ceiling. Share counts round down to stay within the cash, allocation and risk limits.
             Size, loss and net reward/risk use the maximum entry with estimated delivery fees and 5 bps exit slippage, ₹0 brokerage.
             Target upside uses the trigger plus 5 bps before fees. It is not an expected return.</p>
           <small>{r.version}</small></details>
@@ -143,8 +150,10 @@ export function Shortlist(props:Props){
       </>}
     </section>
     {(!r.eligible||!r.plans.length)&&<section className="card test shortlist"><h2>No new candidates</h2>
-      <p>{r.reason}</p>{!selected&&!frozen&&history.length>0&&<button className="link" onClick={()=>navigate(history[0].id)}>View last saved shortlist</button>}</section>}
+      <p>{r.reason}</p></section>}
     {r.eligible&&r.plans.map((x,i)=><Candidate key={r.id+x.symbol} plan={x} rank={i+1} list={r}
       review={report.review[x.symbol]} props={props} archive={!!selected||!!frozen}/>)}
+    {previous&&<button className="link" disabled={busy} onClick={()=>navigate(previous.id)}>
+      Review {date(previous.day,true)} close · {previous.saved.slice(11,16)} IST</button>}
   </>
 }
